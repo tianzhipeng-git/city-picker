@@ -40,6 +40,10 @@ checkpoint_wal() {
   uv run python -c "from app.db import get_conn; c=get_conn(); c.execute('PRAGMA wal_checkpoint(TRUNCATE)'); c.close()"
 }
 
+export_static() {
+  uv run python pipeline/export_static.py "$@"
+}
+
 case "$mode" in
   bootstrap)
     uv run python pipeline/01_fetch_divisions.py
@@ -48,6 +52,7 @@ case "$mode" in
     uv run python pipeline/03b_fetch_climate_meteostat.py
     uv run python pipeline/04_compute_metrics.py
     checkpoint_wal
+    export_static
     ;;
   enrich)
     apply_phase4_step 11
@@ -59,6 +64,7 @@ case "$mode" in
     apply_phase4_step 12_15
     uv run python pipeline/04_compute_metrics.py
     checkpoint_wal
+    export_static
     ;;
   apply_phase4)
     apply_phase4_step 11
@@ -68,11 +74,17 @@ case "$mode" in
     apply_phase4_step 12_15
     uv run python pipeline/04_compute_metrics.py
     checkpoint_wal
+    export_static
     ;;
   score_and_mine)
     uv run python pipeline/03b_fetch_climate_meteostat.py
     uv run python pipeline/04_compute_metrics.py
     checkpoint_wal
+    export_static
+    ;;
+  export)
+    shift
+    export_static "$@"
     ;;
   fetch_phase4)
     uv run python pipeline/11_fetch_geo_elevation.py
@@ -86,10 +98,11 @@ case "$mode" in
     uv run python pipeline/03_fetch_climate.py "$@"
     uv run python pipeline/04_compute_metrics.py
     checkpoint_wal
+    export_static
     ;;
   legacy_poi)
     uv run python pipeline/05_fetch_poi_wikidata.py
     uv run python pipeline/06b_retry_osm.py
     ;;
-  *) echo 'Usage: run_pipeline.sh [bootstrap|enrich|apply_phase4|score_and_mine|fetch_phase4|climate_only [--limit N] [--codes CODE,...]|legacy_poi]' >&2; exit 2 ;;
+  *) echo 'Usage: run_pipeline.sh [bootstrap|enrich|apply_phase4|score_and_mine|export|fetch_phase4|climate_only [--limit N] [--codes CODE,...]|legacy_poi]' >&2; exit 2 ;;
 esac

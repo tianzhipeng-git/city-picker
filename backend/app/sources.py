@@ -1,7 +1,5 @@
 """Source inventory: coverage means availability, not accuracy."""
-from fastapi import APIRouter, Response
 from .db import read_connection
-router = APIRouter()
 
 # 仅旧 OSM/Wikidata 未收录即填 0 的存量列扣减 zeros；其余物理/核实 0（如内陆 0 台风、核实 0 三甲）均为有效覆盖。
 UNRECORDED_ZERO_IDS = ('shops', 'medical', 'rail', 'attractions')
@@ -124,10 +122,15 @@ CATALOG = [
 
 _COL_SOURCES = tuple(s for s in CATALOG if s['column'])
 assert all(s['column'].isidentifier() for s in _COL_SOURCES)
+PUBLIC_SOURCE_KEYS = ('id', 'title', 'dimension', 'source', 'url', 'scope', 'period', 'note')
 
 
 def county_evidence(code, conn=None):
-    sql = 'SELECT * FROM observations WHERE code=? ORDER BY metric, period DESC'
+    sql = (
+        'SELECT metric, value, text_value, unit, source, source_url, '
+        'period, scope, method, retrieved_at '
+        'FROM observations WHERE code=? ORDER BY metric, period DESC'
+    )
     if conn is not None:
         observations = [dict(r) for r in conn.execute(sql, (code,))]
     else:
@@ -136,35 +139,43 @@ def county_evidence(code, conn=None):
     return {'observations': observations, 'source_notes': CATALOG}
 
 
-@router.get('/api/sources')
-def sources(response: Response):
-    response.headers['Cache-Control'] = 'public, max-age=300, stale-while-revalidate=600'
+def _compute_sources(conn) -> dict:
     select_parts = ['COUNT(*)']
     for s in _COL_SOURCES:
         col = s['column']
         select_parts.append(f'COUNT({col})')
         select_parts.append(f'COALESCE(SUM({col}=0), 0)')
-    with read_connection() as conn:
-        agg = conn.execute(f"SELECT {', '.join(select_parts)} FROM counties").fetchone()
-        total = agg[0]
-        col_stats = {
-            s['id']: (agg[1 + idx * 2], agg[2 + idx * 2])
-            for idx, s in enumerate(_COL_SOURCES)
-        }
-        items = []
-        for source in CATALOG:
-            if source['column']:
-                available, zeros = col_stats[source['id']]
-                if source['id'] in UNRECORDED_ZERO_IDS:
-                    available -= zeros
-            else:
-                pat = source['metric_prefix']
-                op = 'LIKE' if '%' in pat else '='
-                available = conn.execute(
-                    f"SELECT COUNT(DISTINCT code) FROM observations WHERE scope='县级' AND metric {op} ?",
-                    (pat,),
-                ).fetchone()[0]
-                zeros = 0
-            items.append({**source, 'available': available, 'zeros': zeros,
-                          'coverage': round(available / total * 100, 1) if total else 0})
-        return {'total': total, 'items': items}
+    agg = conn.execute(f"SELECT {', '.join(select_parts)} FROM counties").fetchone()
+    total = agg[0]
+    col_stats = {
+        s['id']: (agg[1 + idx * 2], agg[2 + idx * 2])
+        for idx, s in enumerate(_COL_SOURCES)
+    }
+    items = []
+    for source in CATALOG:
+        if source['column']:
+            available, zeros = col_stats[source['id']]
+            if source['id'] in UNRECORDED_ZERO_IDS:
+                available -= zeros
+        else:
+            pat = source['metric_prefix']
+            op = 'LIKE' if '%' in pat else '='
+            available = conn.execute(
+                f"SELECT COUNT(DISTINCT code) FROM observations WHERE scope='县级' AND metric {op} ?",
+                (pat,),
+            ).fetchone()[0]
+            zeros = 0
+        items.append({
+            **{k: source[k] for k in PUBLIC_SOURCE_KEYS},
+            'available': available,
+            'zeros': zeros,
+            'coverage': round(available / total * 100, 1) if total else 0,
+        })
+    return {'total': total, 'items': items}
+
+
+def build_sources(conn=None) -> dict:
+    if conn is not None:
+        return _compute_sources(conn)
+    with read_connection() as c:
+        return _compute_sources(c)

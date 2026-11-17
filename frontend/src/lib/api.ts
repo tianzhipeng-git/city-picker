@@ -1,5 +1,18 @@
-// API 客户端与类型定义
-import type { ClimateMode } from "@/lib/filters"
+// 纯静态数据包客户端与类型定义
+import type { ClimateMode } from "./filters.ts"
+import {
+  ApiError,
+  buildCountyDetail,
+  decodeCountiesPayload,
+  parseCountyQuery,
+  queryCountiesList,
+  queryCountyPoints,
+  type ColumnarCountiesPayload,
+  type CountiesStore,
+  type CountyDetailPayload,
+} from "./staticDb.ts"
+
+export { ApiError }
 
 export interface CountyItem {
   code: string
@@ -192,56 +205,69 @@ export interface ClustersResponse {
   points: ClusterPoint[]
 }
 
-export interface MapPoint { code: string; name: string; lat: number; lng: number; lying_index: number | null }
+export interface MapPoint {
+  code: string
+  name: string
+  lat: number
+  lng: number
+  lying_index: number | null
+  cluster_id?: number | null
+  is_pareto?: number | null
+}
+
 export interface Bin { from: number; to: number; count: number }
 export interface Distribution { n: number; min: number; max: number; mean: number; median: number; p25: number; p75: number; bins: Bin[] }
 export interface Observation { metric: string; value: number | null; text_value: string | null; unit: string; source: string; source_url: string; period: string; scope: string; method: string; retrieved_at: string }
 export interface SourceInfo { id: string; title: string; dimension: string; source: string; url: string; scope: string; period: string; note: string; available: number; coverage: number; zeros: number }
 
-const RAW_API_BASE = (import.meta.env.VITE_API_BASE ?? "").trim().replace(/\/+$/, "")
-const API_BASE = RAW_API_BASE
-  ? RAW_API_BASE.endsWith("/api")
-    ? RAW_API_BASE
-    : `${RAW_API_BASE}/api`
-  : "/api"
+const RAW_BASE_URL = ((import.meta as { env?: Record<string, string | undefined> }).env?.BASE_URL ?? "/").replace(/\/+$/, "")
 const REQUEST_TIMEOUT_MS = 15_000
 
-export class ApiError extends Error {
-  readonly status?: number
-
-  constructor(message: string, status?: number) {
-    super(message)
-    this.name = "ApiError"
-    this.status = status
-  }
-
-  override toString(): string {
-    return this.message
-  }
-}
-
-function resolveApiUrl(url: string): string {
+function resolveStaticUrl(url: string): string {
   if (/^https?:\/\//i.test(url)) return url
-  if (url === "/api") return API_BASE
-  if (url.startsWith("/api/")) return `${API_BASE}${url.slice(4)}`
-  return `${API_BASE}${url.startsWith("/") ? url : `/${url}`}`
+  const normalized = url.startsWith("/") ? url : `/${url}`
+  return `${RAW_BASE_URL}${normalized}`
 }
 
-function toQueryString(params: Record<string, string | number | undefined>): string {
-  const qs = new URLSearchParams()
-  for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== null && v !== "") qs.set(k, String(v))
-  }
-  const str = qs.toString()
-  return str ? `?${str}` : ""
+function toAbortError(reason?: unknown): DOMException {
+  return reason instanceof DOMException && reason.name === "AbortError"
+    ? reason
+    : new DOMException("Aborted", "AbortError")
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw toAbortError(signal.reason)
+}
+
+function withAbortSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise
+  if (signal.aborted) return Promise.reject(toAbortError(signal.reason))
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(toAbortError(signal.reason))
+    signal.addEventListener("abort", onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort)
+        if (signal.aborted) {
+          reject(toAbortError(signal.reason))
+        } else {
+          resolve(value)
+        }
+      },
+      (err: unknown) => {
+        signal.removeEventListener("abort", onAbort)
+        if (signal.aborted) {
+          reject(toAbortError(signal.reason))
+        } else {
+          reject(err)
+        }
+      },
+    )
+  })
 }
 
 export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  if (signal?.aborted) {
-    throw signal.reason instanceof DOMException && signal.reason.name === "AbortError"
-      ? signal.reason
-      : new DOMException("Aborted", "AbortError")
-  }
+  throwIfAborted(signal)
 
   const timeoutController = new AbortController()
   let timedOut = false
@@ -253,7 +279,7 @@ export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> 
   signal?.addEventListener("abort", onCallerAbort, { once: true })
 
   try {
-    const resp = await fetch(resolveApiUrl(url), { signal: timeoutController.signal })
+    const resp = await fetch(resolveStaticUrl(url), { signal: timeoutController.signal })
     if (!resp.ok) {
       let detail = ""
       try {
@@ -271,35 +297,172 @@ export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> 
       }
       throw new ApiError(detail || `请求失败 (${resp.status})`, resp.status)
     }
-    return (await resp.json()) as T
+
+    const contentType = (resp.headers?.get?.("content-type") ?? "").toLowerCase()
+    if (
+      contentType.includes("html") ||
+      (contentType !== "" && !contentType.includes("json") && !contentType.includes("text/plain"))
+    ) {
+      throw new ApiError("未找到对应数据", 404)
+    }
+
+    let parsed: T
+    try {
+      parsed = (await resp.json()) as T
+    } catch {
+      throw new ApiError("未找到对应数据", 404)
+    }
+    throwIfAborted(signal)
+    return parsed
   } catch (err) {
     if (signal?.aborted) {
       throw err instanceof DOMException && err.name === "AbortError"
         ? err
-        : new DOMException("Aborted", "AbortError")
+        : toAbortError(signal.reason)
     }
     if (timedOut) {
       throw new ApiError("请求响应超时，请检查网络连接后重试")
     }
     if (err instanceof ApiError) throw err
-    throw new ApiError("网络连接失败，请确认服务已启动或检查网络后重试")
+    throw new ApiError("网络连接失败，请检查网络连接后重试")
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener("abort", onCallerAbort)
   }
 }
 
-export function fetchCounties(params: Record<string, string | number | undefined>, signal?: AbortSignal) {
-  return getJson<ListResponse>(`/api/counties${toQueryString(params)}`, signal)
+let countiesStorePromise: Promise<CountiesStore> | null = null
+let metaPromise: Promise<MetaInfo> | null = null
+let sourcesPromise: Promise<{ total: number; items: SourceInfo[] }> | null = null
+let distributionsPromise: Promise<Record<string, Distribution>> | null = null
+let clustersPromise: Promise<ClustersResponse> | null = null
+const detailPromiseCache = new Map<string, Promise<CountyDetailPayload>>()
+
+export function resetStaticDataCache(): void {
+  countiesStorePromise = null
+  metaPromise = null
+  sourcesPromise = null
+  distributionsPromise = null
+  clustersPromise = null
+  detailPromiseCache.clear()
 }
 
-export const fetchDetail = (code: string, signal?: AbortSignal) =>
-  getJson<CountyDetail>(`/api/counties/${encodeURIComponent(code)}`, signal)
-export const fetchMeta = (signal?: AbortSignal) => getJson<MetaInfo>("/api/meta", signal)
-export const fetchPoints = (params: Record<string, string | number | undefined> = {}, signal?: AbortSignal) =>
-  getJson<{ points: MapPoint[] }>(`/api/counties/points${toQueryString(params)}`, signal)
-export const fetchDistributions = (signal?: AbortSignal) =>
-  getJson<Record<string, Distribution>>("/api/stats/distributions", signal)
-export const fetchClusters = (signal?: AbortSignal) => getJson<ClustersResponse>("/api/stats/clusters", signal)
-export const fetchSources = (signal?: AbortSignal) =>
-  getJson<{ total: number; items: SourceInfo[] }>("/api/sources", signal)
+function loadCountiesStore(): Promise<CountiesStore> {
+  if (!countiesStorePromise) {
+    countiesStorePromise = getJson<ColumnarCountiesPayload>("/data/counties.json")
+      .then(decodeCountiesPayload)
+      .catch((err: unknown) => {
+        countiesStorePromise = null
+        throw err
+      })
+  }
+  return countiesStorePromise
+}
+
+function loadMeta(): Promise<MetaInfo> {
+  if (!metaPromise) {
+    metaPromise = getJson<MetaInfo>("/data/meta.json").catch((err: unknown) => {
+      metaPromise = null
+      throw err
+    })
+  }
+  return metaPromise
+}
+
+function loadSources(): Promise<{ total: number; items: SourceInfo[] }> {
+  if (!sourcesPromise) {
+    sourcesPromise = getJson<{ total: number; items: SourceInfo[] }>("/data/sources.json").catch((err: unknown) => {
+      sourcesPromise = null
+      throw err
+    })
+  }
+  return sourcesPromise
+}
+
+function loadDistributions(): Promise<Record<string, Distribution>> {
+  if (!distributionsPromise) {
+    distributionsPromise = getJson<Record<string, Distribution>>("/data/distributions.json").catch((err: unknown) => {
+      distributionsPromise = null
+      throw err
+    })
+  }
+  return distributionsPromise
+}
+
+function loadClusters(): Promise<ClustersResponse> {
+  if (!clustersPromise) {
+    clustersPromise = getJson<ClustersResponse>("/data/clusters.json").catch((err: unknown) => {
+      clustersPromise = null
+      throw err
+    })
+  }
+  return clustersPromise
+}
+
+function loadDetailPayload(code: string): Promise<CountyDetailPayload> {
+  let pending = detailPromiseCache.get(code)
+  if (!pending) {
+    pending = getJson<CountyDetailPayload>(`/data/detail/${encodeURIComponent(code)}.json`).catch((err: unknown) => {
+      detailPromiseCache.delete(code)
+      throw err
+    })
+    detailPromiseCache.set(code, pending)
+  }
+  return pending
+}
+
+export async function fetchCounties(
+  params: Record<string, string | number | undefined>,
+  signal?: AbortSignal,
+): Promise<ListResponse> {
+  throwIfAborted(signal)
+  const parsed = parseCountyQuery(params)
+  const store = await withAbortSignal(loadCountiesStore(), signal)
+  throwIfAborted(signal)
+  return queryCountiesList(store, parsed)
+}
+
+export async function fetchPoints(
+  params: Record<string, string | number | undefined> = {},
+  signal?: AbortSignal,
+): Promise<{ points: MapPoint[] }> {
+  throwIfAborted(signal)
+  const parsed = parseCountyQuery(params)
+  const store = await withAbortSignal(loadCountiesStore(), signal)
+  throwIfAborted(signal)
+  return queryCountyPoints(store, parsed)
+}
+
+export async function fetchDetail(code: string, signal?: AbortSignal): Promise<CountyDetail> {
+  throwIfAborted(signal)
+  if (!code || code.length > 32) {
+    throw new ApiError("未找到该县级单元", 404)
+  }
+  const [store, sourcesResp] = await withAbortSignal(
+    Promise.all([loadCountiesStore(), loadSources()]),
+    signal,
+  )
+  const base = store.byCode.get(code)
+  if (!base) {
+    throw new ApiError("未找到该县级单元", 404)
+  }
+  const detailJson = await withAbortSignal(loadDetailPayload(code), signal)
+  throwIfAborted(signal)
+  return buildCountyDetail(base, detailJson, sourcesResp.items)
+}
+
+export async function fetchMeta(signal?: AbortSignal): Promise<MetaInfo> {
+  return withAbortSignal(loadMeta(), signal)
+}
+
+export async function fetchDistributions(signal?: AbortSignal): Promise<Record<string, Distribution>> {
+  return withAbortSignal(loadDistributions(), signal)
+}
+
+export async function fetchClusters(signal?: AbortSignal): Promise<ClustersResponse> {
+  return withAbortSignal(loadClusters(), signal)
+}
+
+export async function fetchSources(signal?: AbortSignal): Promise<{ total: number; items: SourceInfo[] }> {
+  return withAbortSignal(loadSources(), signal)
+}

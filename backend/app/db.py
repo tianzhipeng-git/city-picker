@@ -168,18 +168,18 @@ def connection():
 
 
 @contextmanager
-def read_connection():
-    conn = get_conn(readonly=True)
+def read_connection(db_path: Path | None = None):
+    conn = get_conn(readonly=True, db_path=db_path)
     try:
         yield conn
     finally:
         conn.close()
 
 
-def get_conn(*, readonly: bool = False) -> sqlite3.Connection:
-    db_path = Path(DB_PATH)
+def get_conn(*, readonly: bool = False, db_path: Path | None = None) -> sqlite3.Connection:
+    target = Path(DB_PATH if db_path is None else db_path)
     if readonly:
-        uri = f"{db_path.resolve().as_uri()}?mode=ro"
+        uri = f"{target.resolve().as_uri()}?mode=ro"
         conn = sqlite3.connect(uri, uri=True, timeout=5.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA busy_timeout=5000")
@@ -187,8 +187,8 @@ def get_conn(*, readonly: bool = False) -> sqlite3.Connection:
         conn.execute("PRAGMA temp_store=MEMORY")
         conn.execute("PRAGMA cache_size=-8000")
         return conn
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(db_path, timeout=5.0, check_same_thread=False)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(target, timeout=5.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout=5000")
     conn.execute("PRAGMA journal_mode=WAL")

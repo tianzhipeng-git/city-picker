@@ -1,0 +1,16 @@
+{
+  "name": "city-picker",
+  "account_id": "435fbe5cf58b79bc6183a77b6af619da",
+  "compatibility_date": "2026-11-17",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./frontend/dist",
+    "not_found_handling": "single-page-application"
+  },
+  "routes": [
+    {
+      "pattern": "city-picker.anyfile.top",
+      "custom_domain": true
+    }
+  ]
+}

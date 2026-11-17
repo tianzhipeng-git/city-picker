@@ -11,11 +11,6 @@ export default defineConfig({
       "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
-  server: {
-    proxy: {
-      "/api": process.env.VITE_DEV_API_PROXY || "http://localhost:8100",
-    },
-  },
   build: {
     target: "es2022",
     rolldownOptions: {

@@ -6,6 +6,7 @@ __pycache__/
 # Node
 node_modules/
 frontend/dist/
+frontend/public/data/
 
 # 数据与日志(SQLite 主库可重新跑管道生成)
 data/
