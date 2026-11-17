@@ -127,6 +127,11 @@
   html {
     @apply font-sans;
     }
+  /* Leaflet 控件容器自带 z-index:1000，其间的定位元素会与其形成层叠，压过抽屉(z-50=50)。
+     地图仅作为内容，压低到抽屉之下。 */
+  .leaflet-container {
+    z-index: 0;
+  }
 }
 :root {
   --background: #f7f8f4;
@@ -188,8 +193,9 @@ button:not(:disabled), summary { cursor: pointer; }
 .results-toolbar h2 span { color:var(--primary); font-size:13px; margin-left:8px; }
 .results-toolbar p { font-size:11px; color:var(--muted-foreground); margin-top:5px; }
 .city-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:17px; }
-.city-card { box-shadow:0 3px 14px #30483003; transition:box-shadow .2s,transform .2s; }
+.city-card { grid-row:span 3; display:grid; grid-template-rows:auto 1fr auto; grid-template-rows:subgrid; row-gap:14px; box-shadow:0 3px 14px #30483003; transition:box-shadow .2s,transform .2s; }
 .city-card:hover { box-shadow:0 10px 24px #3048300d; transform:translateY(-2px); }
+.city-tags { display:flex; flex-wrap:wrap; flex-wrap:balance; gap:6px; padding-top:4px; }
 .city-name { display:flex; align-items:center; gap:10px; font-size:21px; font-family:'Songti SC',serif; text-align:left; }
 .match-score { display:flex; flex-direction:column; text-align:right; color:var(--primary); }
 .match-score strong { font-size:28px; line-height:1; font-weight:500; }

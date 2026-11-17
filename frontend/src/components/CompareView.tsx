@@ -1,18 +1,32 @@
-import { Fragment, type ReactNode } from "react"
+import { Fragment, useState, type ReactNode } from "react"
+import { ArrowLeft, Maximize2, Minimize2, Share2, Sparkles, MapPin, X } from "lucide-react"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { Empty, EmptyHeader, EmptyTitle, EmptyDescription } from "@/components/ui/empty"
 import type { ClusterSummary, CountyItem } from "@/lib/api"
-import { clusterColor, fmtMetric, METRICS, scoreColor } from "@/lib/metrics"
+import type { ClimateMode } from "@/lib/filters"
+import { SIX_DIMENSIONS, climateScoreByMode, clusterColor, fmtMetric, METRICS, scoreColor } from "@/lib/metrics"
+
+type BetterDir = "high" | "low"
 
 type RowDef =
-  | { type: "metric"; key: keyof CountyItem; colorScore?: boolean }
-  | { type: "custom"; label: string; unit?: string; render: (it: CountyItem, clusters?: ClusterSummary[]) => ReactNode }
+  | { type: "metric"; key: keyof CountyItem; colorScore?: boolean; better?: BetterDir }
+  | {
+      type: "custom"
+      label: string
+      unit?: string
+      better?: BetterDir
+      numVal?: (it: CountyItem) => number | null
+      render: (it: CountyItem, clusters?: ClusterSummary[]) => ReactNode
+    }
 
 const distRow = (label: string, kmKey: keyof CountyItem, nameKey: keyof CountyItem): RowDef => ({
   type: "custom",
   label,
   unit: "km",
+  better: "low",
+  numVal: (it) => (it[kmKey] as number | null) ?? null,
   render: (it) => {
     const km = it[kmKey] as number | null
     const name = it[nameKey] as string | null
@@ -24,8 +38,8 @@ const GROUPS: { title: string; rows: RowDef[] }[] = [
   {
     title: "六维正交评分、生活原型与亮点画像",
     rows: [
-      { type: "metric", key: "weighted_index", colorScore: true },
-      { type: "metric", key: "lying_index", colorScore: true },
+      { type: "metric", key: "weighted_index", colorScore: true, better: "high" },
+      { type: "metric", key: "lying_index", colorScore: true, better: "high" },
       {
         type: "custom",
         label: "县域生活方式原型",
@@ -35,7 +49,9 @@ const GROUPS: { title: string; rows: RowDef[] }[] = [
               <span className="size-2 rounded-full shrink-0" style={{ backgroundColor: clusterColor(it.cluster_id, clusters) }} />
               {it.cluster_name}
             </span>
-          ) : "—",
+          ) : (
+            "—"
+          ),
       },
       { type: "custom", label: "帕累托高性价比前沿", render: (it) => (it.is_pareto === 1 ? "★ 帕累托前沿" : "—") },
       {
@@ -48,14 +64,14 @@ const GROUPS: { title: string; rows: RowDef[] }[] = [
         label: "综合居住成本分档",
         render: (it) => (it.cost_tier ? `${it.cost_tier}（${it.cost_is_imputed ? "区域推算" : "县域实测"}）` : "—"),
       },
-      { type: "metric", key: "score_climate", colorScore: true },
-      { type: "metric", key: "score_climate_winter", colorScore: true },
-      { type: "metric", key: "score_climate_summer", colorScore: true },
-      { type: "metric", key: "score_medical", colorScore: true },
-      { type: "metric", key: "score_transport", colorScore: true },
-      { type: "metric", key: "score_cost", colorScore: true },
-      { type: "metric", key: "score_livability", colorScore: true },
-      { type: "metric", key: "score_safety", colorScore: true },
+      { type: "metric", key: "score_climate", colorScore: true, better: "high" },
+      { type: "metric", key: "score_climate_winter", colorScore: true, better: "high" },
+      { type: "metric", key: "score_climate_summer", colorScore: true, better: "high" },
+      { type: "metric", key: "score_medical", colorScore: true, better: "high" },
+      { type: "metric", key: "score_transport", colorScore: true, better: "high" },
+      { type: "metric", key: "score_cost", colorScore: true, better: "high" },
+      { type: "metric", key: "score_livability", colorScore: true, better: "high" },
+      { type: "metric", key: "score_safety", colorScore: true, better: "high" },
     ],
   },
   {
@@ -63,12 +79,12 @@ const GROUPS: { title: string; rows: RowDef[] }[] = [
     rows: [
       { type: "metric", key: "temp_jan" },
       { type: "metric", key: "temp_jul" },
-      { type: "metric", key: "comfort_days" },
-      { type: "metric", key: "pm25_chap" },
-      { type: "metric", key: "aqi_good_days" },
+      { type: "metric", key: "comfort_days", better: "high" },
+      { type: "metric", key: "pm25_chap", better: "low" },
+      { type: "metric", key: "aqi_good_days", better: "high" },
       { type: "metric", key: "humidity_annual" },
-      { type: "metric", key: "muggy_days" },
-      { type: "metric", key: "damp_cold_days" },
+      { type: "metric", key: "muggy_days", better: "low" },
+      { type: "metric", key: "damp_cold_days", better: "low" },
       { type: "custom", label: "气候口径", render: (it) => it.climate_source || "气象站/再分析" },
     ],
   },
@@ -83,18 +99,18 @@ const GROUPS: { title: string; rows: RowDef[] }[] = [
   {
     title: "居住成本与人口经济（区分县域 vs 地市口径）",
     rows: [
-      { type: "metric", key: "housing_price_county" },
-      { type: "metric", key: "new_housing_price_county" },
-      { type: "metric", key: "housing_price_city" },
+      { type: "metric", key: "housing_price_county", better: "low" },
+      { type: "metric", key: "new_housing_price_county", better: "low" },
+      { type: "metric", key: "housing_price_city", better: "low" },
       { type: "metric", key: "pop_census7" },
       { type: "metric", key: "aging_rate_65_county" },
       { type: "metric", key: "urban_rate_county" },
       { type: "metric", key: "gdp_county" },
       { type: "metric", key: "gdp_pc_county" },
       { type: "metric", key: "gdp_pc_city" },
-      { type: "metric", key: "disp_income_urban_county" },
-      { type: "metric", key: "hospital_beds_county" },
-      { type: "metric", key: "chain_stores" },
+      { type: "metric", key: "disp_income_urban_county", better: "high" },
+      { type: "metric", key: "hospital_beds_county", better: "high" },
+      { type: "metric", key: "chain_stores", better: "high" },
     ],
   },
   {
@@ -103,7 +119,14 @@ const GROUPS: { title: string; rows: RowDef[] }[] = [
       distRow("最近高铁/动车站", "hsr_distance_km", "nearest_hsr_name"),
       distRow("最近客运火车站", "rail_distance_km", "nearest_rail_name"),
       distRow("最近航班机场", "airport_distance_km", "airport_name"),
-      { type: "custom", label: "本县三甲医院数", unit: "家", render: (it) => (it.tertiary_hospitals === null ? "待核验" : String(it.tertiary_hospitals)) },
+      {
+        type: "custom",
+        label: "本县三甲医院数",
+        unit: "家",
+        better: "high",
+        numVal: (it) => it.tertiary_hospitals,
+        render: (it) => (it.tertiary_hospitals === null ? "待核验" : String(it.tertiary_hospitals)),
+      },
       distRow("最近三甲医院", "tertiary_hospital_km", "nearest_tertiary_hospital"),
     ],
   },
@@ -113,119 +136,390 @@ const GROUPS: { title: string; rows: RowDef[] }[] = [
       {
         type: "custom",
         label: "抗震设防烈度 / PGA",
-        render: (it) => (it.seismic_intensity == null ? "—" : `${it.seismic_intensity}度${it.seismic_pga != null ? ` (${it.seismic_pga.toFixed(2)}g)` : ""}`),
+        better: "low",
+        numVal: (it) => it.seismic_intensity,
+        render: (it) =>
+          it.seismic_intensity == null
+            ? "—"
+            : `${it.seismic_intensity}度${it.seismic_pga != null ? ` (${it.seismic_pga.toFixed(2)}g)` : ""}`,
       },
-      { type: "metric", key: "typhoon_count_50y" },
-      { type: "metric", key: "eq_count_50y" },
-      { type: "metric", key: "scenic_4a_plus" },
-      { type: "metric", key: "scenic_a_count" },
-      { type: "metric", key: "heritage_count" },
-      { type: "metric", key: "gi_products" },
-      { type: "metric", key: "traditional_villages" },
+      { type: "metric", key: "typhoon_count_50y", better: "low" },
+      { type: "metric", key: "eq_count_50y", better: "low" },
+      { type: "metric", key: "scenic_4a_plus", better: "high" },
+      { type: "metric", key: "scenic_a_count", better: "high" },
+      { type: "metric", key: "heritage_count", better: "high" },
+      { type: "metric", key: "gi_products", better: "high" },
+      { type: "metric", key: "traditional_villages", better: "high" },
     ],
   },
 ]
 
+function bestValueForRow(items: CountyItem[], row: RowDef): number | null {
+  if (items.length < 2 || !row.better) return null
+  const vals = items
+    .map((it) => (row.type === "metric" ? (it[row.key] as number | null) : (row.numVal?.(it) ?? null)))
+    .filter((v): v is number => v != null && !Number.isNaN(v))
+  if (vals.length < 2) return null
+  const min = Math.min(...vals)
+  const max = Math.max(...vals)
+  if (min === max) return null
+  return row.better === "high" ? max : min
+}
+
+function rowHasDifference(items: CountyItem[], row: RowDef, clusters?: ClusterSummary[]): boolean {
+  if (items.length < 2) return true
+  const formatted = items.map((it) => {
+    if (row.type === "metric") return fmtMetric(row.key as string, it[row.key] as number | null)
+    const node = row.render(it, clusters)
+    return typeof node === "string" ? node : (it.cluster_name ?? "")
+  })
+  return new Set(formatted).size > 1
+}
+
 export default function CompareView({
   items,
   open,
+  mode = "drawer",
+  climateMode = "all",
   clusters,
   onSelect,
+  onLocateMap,
+  onOpenFullPage,
+  onExitFullPage,
   onClose,
   onRemove,
 }: {
   items: CountyItem[]
   open: boolean
+  mode?: "drawer" | "page"
+  climateMode?: ClimateMode
   clusters?: ClusterSummary[]
   onSelect?: (code: string) => void
+  onLocateMap?: (pt: { code: string; name: string; lat: number; lng: number }) => void
+  onOpenFullPage?: () => void
+  onExitFullPage?: () => void
   onClose: () => void
   onRemove: (it: CountyItem) => void
 }) {
-  return (
-    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
-      <SheetContent className="w-full sm:max-w-4xl overflow-y-auto p-6">
-        <SheetHeader>
-          <SheetTitle>把理想生活，放在一起比较</SheetTitle>
-          <SheetDescription>
-            最多4个县域。顶部展示当前六维偏好分、生活原型、帕累托前沿与成本分档；县域原生与属地级市口径严格分列。
-          </SheetDescription>
-        </SheetHeader>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="min-w-44">比较维度</TableHead>
-              {items.map((it) => (
-                <TableHead key={it.code}>
-                  <div className="py-3 flex flex-col gap-1.5">
+  const [diffOnly, setDiffOnly] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const isPage = mode === "page"
+
+  const renderTable = (maxHeightClass: string) => (
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label="县域多维指标对比表"
+      className={`w-full overflow-auto rounded-xl border bg-card ${maxHeightClass}`}
+    >
+      <table className="w-full border-separate border-spacing-0 text-sm">
+        <thead className="sticky top-0 z-20 bg-card shadow-[0_1px_0_var(--border)]">
+          <tr>
+            <th
+              scope="col"
+              className="sticky left-0 z-30 min-w-44 bg-card px-3.5 py-3 text-left font-semibold border-r border-border/60"
+            >
+              <div className="flex flex-col gap-1">
+                <span>比较维度</span>
+                <span className="text-[11px] font-normal text-muted-foreground">绿底代表同行相对占优</span>
+              </div>
+            </th>
+            {items.map((it) => (
+              <th key={it.code} scope="col" className="min-w-44 px-3.5 py-3 text-left align-top bg-card">
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between gap-2">
                     {onSelect ? (
                       <button
                         type="button"
-                        className="text-left font-bold hover:text-primary underline-offset-4 hover:underline"
-                        onClick={() => { onClose(); onSelect(it.code) }}
+                        className="text-left font-semibold text-base hover:text-primary underline-offset-4 hover:underline"
+                        onClick={() => onSelect(it.code)}
                       >
                         {it.name}
                       </button>
                     ) : (
-                      <strong>{it.name}</strong>
+                      <strong className="text-base">{it.name}</strong>
                     )}
-                    <span className="text-xs text-muted-foreground">{it.province_name} · {it.city_name}</span>
-                    <Button size="sm" variant="ghost" className="w-fit px-2" onClick={() => onRemove(it)}>移除</Button>
+                    <Button size="xs" variant="ghost" className="text-muted-foreground" onClick={() => onRemove(it)}>
+                      移除
+                    </Button>
                   </div>
-                </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {GROUPS.map((grp) => (
+                  <span className="text-xs font-normal text-muted-foreground">
+                    {it.province_name} · {it.city_name}
+                  </span>
+                </div>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {GROUPS.map((grp) => {
+            const visibleRows = diffOnly ? grp.rows.filter((r) => rowHasDifference(items, r, clusters)) : grp.rows
+            if (!visibleRows.length) return null
+            return (
               <Fragment key={grp.title}>
-                <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableCell colSpan={items.length + 1} className="font-semibold text-xs py-2">{grp.title}</TableCell>
-                </TableRow>
-                {grp.rows.map((row) => {
-                  if (row.type === "custom") {
-                    return (
-                      <TableRow key={row.label}>
-                        <TableCell>
-                          {row.label}
-                          {row.unit && <span className="text-muted-foreground text-xs"> {row.unit}</span>}
-                        </TableCell>
-                        {items.map((it) => (
-                          <TableCell key={it.code} className="tabular-nums text-xs sm:text-sm">
-                            {row.render(it, clusters)}
-                          </TableCell>
-                        ))}
-                      </TableRow>
-                    )
-                  }
-                  const m = METRICS[row.key as string]
+                <tr className="bg-muted/55">
+                  <th
+                    colSpan={items.length + 1}
+                    scope="colgroup"
+                    className="px-3.5 py-2 text-left text-xs font-semibold text-foreground border-y border-border/70"
+                  >
+                    {grp.title}
+                  </th>
+                </tr>
+                {visibleRows.map((row) => {
+                  const best = bestValueForRow(items, row)
+                  const label = row.type === "custom" ? row.label : METRICS[row.key as string]?.label || String(row.key)
+                  const unit = row.type === "custom" ? row.unit : METRICS[row.key as string]?.unit
                   return (
-                    <TableRow key={row.key as string}>
-                      <TableCell>
-                        {m?.label || String(row.key)}
-                        {m?.unit && <span className="text-muted-foreground text-xs"> {m.unit}</span>}
-                      </TableCell>
+                    <tr key={label} className="hover:bg-muted/30 transition-colors">
+                      <th
+                        scope="row"
+                        className="sticky left-0 z-10 bg-card px-3.5 py-2.5 text-left font-normal text-xs sm:text-sm border-b border-r border-border/50 whitespace-nowrap"
+                      >
+                        {label}
+                        {unit && <span className="text-muted-foreground text-xs ml-1">{unit}</span>}
+                      </th>
                       {items.map((it) => {
-                        const raw = it[row.key] as number | null | undefined
+                        const raw =
+                          row.type === "metric"
+                            ? (it[row.key] as number | null | undefined)
+                            : (row.numVal?.(it) ?? null)
+                        const isBest = best !== null && raw != null && raw === best
                         return (
-                          <TableCell
+                          <td
                             key={it.code}
-                            className="tabular-nums font-medium"
-                            style={row.colorScore ? { color: scoreColor(raw) } : undefined}
+                            className={`px-3.5 py-2.5 border-b border-border/50 tabular-nums text-xs sm:text-sm ${
+                              isBest ? "bg-primary/8 font-semibold" : row.type === "metric" ? "font-medium" : ""
+                            }`}
+                            style={row.type === "metric" && row.colorScore ? { color: scoreColor(raw) } : undefined}
                           >
-                            {fmtMetric(row.key as string, raw)}
-                          </TableCell>
+                            {row.type === "custom" ? row.render(it, clusters) : fmtMetric(row.key as string, raw)}
+                            {isBest && <span className="ml-1.5 text-[10px] text-primary font-semibold">优选</span>}
+                          </td>
                         )
                       })}
-                    </TableRow>
+                    </tr>
                   )
                 })}
               </Fragment>
-            ))}
-          </TableBody>
-        </Table>
-        <p className="text-xs text-muted-foreground leading-5 mt-3">
-          注：高铁/火车站、机场与三甲医院距离均为球面直线距离；台风与地震为50年历史记录而非风险预测；点击表头县名可打开完整详情与平替推荐。
-        </p>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+
+  if (isPage) {
+    return (
+      <section className="flex flex-col gap-5 pb-8">
+        <div className="flex items-center justify-between gap-3 flex-wrap border-b pb-3.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <Button variant="outline" size="sm" onClick={onClose}>
+              <ArrowLeft data-icon="inline-start" />
+              返回探索列表
+            </Button>
+            <div>
+              <h1 className="text-lg font-semibold">多城深度对比工作台</h1>
+              <p className="text-xs text-muted-foreground">已选 {items.length}/4 个候选县域 · 县域原生与属地级市口径严格分列</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              size="sm"
+              variant={diffOnly ? "secondary" : "outline"}
+              onClick={() => setDiffOnly((v) => !v)}
+            >
+              {diffOnly ? "✓ 仅看差异项" : "仅看差异项"}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(location.href)
+                  setCopied(true)
+                  setTimeout(() => setCopied(false), 2000)
+                } catch {
+                  // ignore
+                }
+              }}
+            >
+              <Share2 data-icon="inline-start" />
+              {copied ? "已复制对比链接" : "分享对比页面"}
+            </Button>
+            {onExitFullPage && (
+              <Button size="sm" variant="ghost" onClick={onExitFullPage}>
+                <Minimize2 data-icon="inline-start" />
+                收起为侧栏
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {items.length === 0 ? (
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>对比清单还是空的</EmptyTitle>
+              <EmptyDescription>返回探索列表或城市详情，将最多 4 座感兴趣的小城加入对比清单。</EmptyDescription>
+            </EmptyHeader>
+            <Button onClick={onClose}>去挑选城市</Button>
+          </Empty>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+              {items.map((it) => (
+                <div key={it.code} className="rounded-xl border bg-card p-4 flex flex-col gap-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="text-xs text-muted-foreground">
+                        {it.province_name} · {it.city_name} · {it.type}
+                      </span>
+                      <h2 className="text-lg font-semibold font-serif mt-0.5">
+                        {onSelect ? (
+                          <button type="button" className="hover:text-primary hover:underline" onClick={() => onSelect(it.code)}>
+                            {it.name}
+                          </button>
+                        ) : (
+                          it.name
+                        )}
+                      </h2>
+                    </div>
+                    <div className="text-right">
+                      <strong className="text-2xl font-bold tabular-nums" style={{ color: scoreColor(it.weighted_index) }}>
+                        {fmtMetric("weighted_index", it.weighted_index)}
+                      </strong>
+                      <div className="text-[10px] text-muted-foreground">匹配分</div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {it.cluster_name && (
+                      <Badge variant="outline" className="gap-1.5 font-normal text-[11px]">
+                        <span className="size-2 rounded-full shrink-0" style={{ backgroundColor: clusterColor(it.cluster_id, clusters) }} />
+                        {it.cluster_name}
+                      </Badge>
+                    )}
+                    {it.is_pareto === 1 && (
+                      <Badge variant="secondary" className="gap-1 bg-amber-500/15 text-amber-900 border-amber-500/30 text-[11px]">
+                        <Sparkles size={10} />帕累托
+                      </Badge>
+                    )}
+                    {it.cost_tier && <Badge variant="outline" className="text-[11px]">{it.cost_tier}</Badge>}
+                  </div>
+                  <div className="mt-auto pt-1 flex items-center justify-between gap-2 border-t border-border/50">
+                    <div className="flex items-center gap-1">
+                      {onSelect && (
+                        <Button size="xs" variant="ghost" onClick={() => onSelect(it.code)}>
+                          查看详情
+                        </Button>
+                      )}
+                      {onLocateMap && it.lat != null && it.lng != null && (
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          onClick={() => onLocateMap({ code: it.code, name: it.name, lat: it.lat!, lng: it.lng! })}
+                        >
+                          <MapPin data-icon="inline-start" />
+                          地图
+                        </Button>
+                      )}
+                    </div>
+                    <Button size="xs" variant="ghost" className="text-muted-foreground" onClick={() => onRemove(it)}>
+                      移除
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <section className="rounded-xl border bg-card p-4 flex flex-col gap-3.5">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <h2 className="text-sm font-semibold">六维正交能力直观对比</h2>
+                <span className="text-xs text-muted-foreground">长条越长代表该维度客观评分越高（0–100）</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {SIX_DIMENSIONS.map((dim) => (
+                  <div key={dim.scoreKey} className="rounded-lg bg-muted/35 p-3 flex flex-col gap-2">
+                    <span className="text-xs font-semibold">{dim.label}</span>
+                    {items.map((it) => {
+                      const val =
+                        dim.scoreKey === "score_climate"
+                          ? climateScoreByMode(it, climateMode)
+                          : (it[dim.scoreKey] as number | null)
+                      return (
+                        <div key={it.code} className="flex items-center gap-2 text-xs">
+                          <span className="w-20 truncate text-muted-foreground shrink-0">{it.name}</span>
+                          <div className="flex-1 h-2 rounded-full bg-background overflow-hidden">
+                            <div
+                              className="h-full rounded-full"
+                              style={{ width: `${Math.max(0, Math.min(100, val ?? 0))}%`, background: scoreColor(val) }}
+                            />
+                          </div>
+                          <span className="w-8 text-right font-medium tabular-nums">{fmtMetric(dim.scoreKey, val)}</span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {renderTable("max-h-[75dvh]")}
+
+            <p className="text-xs text-muted-foreground leading-5">
+              注：高铁/火车站、机场与三甲医院距离均为球面直线距离；台风与地震为50年历史记录而非风险预测；点击城市名可打开完整详情与平替推荐。
+            </p>
+          </>
+        )}
+      </section>
+    )
+  }
+
+  return (
+    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
+      <SheetContent
+        showCloseButton={false}
+        className="w-full sm:max-w-[94vw] lg:max-w-[1080px] xl:max-w-[1160px] overflow-y-auto p-0 gap-0"
+      >
+        <div className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b bg-popover/95 backdrop-blur px-6 py-3">
+          <span className="text-xs text-muted-foreground">候选城市对比（{items.length}/4）</span>
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="xs"
+              variant={diffOnly ? "secondary" : "outline"}
+              onClick={() => setDiffOnly((v) => !v)}
+            >
+              {diffOnly ? "✓ 仅看差异项" : "仅看差异项"}
+            </Button>
+            {onOpenFullPage && (
+              <Button size="xs" variant="outline" onClick={onOpenFullPage}>
+                <Maximize2 data-icon="inline-start" />
+                全屏页面对比
+              </Button>
+            )}
+            <Button size="icon-xs" variant="ghost" onClick={onClose} aria-label="关闭对比">
+              <X />
+            </Button>
+          </div>
+        </div>
+
+        <div className="p-6 flex flex-col gap-4">
+          <SheetHeader className="p-0">
+            <SheetTitle>把理想生活，放在一起比较</SheetTitle>
+            <SheetDescription>
+              最多4个县域。表头与左侧指标列在滚动时保持固定；绿底标注同行相对占优项，县域原生与属地级市口径严格分列。
+            </SheetDescription>
+          </SheetHeader>
+
+          {items.length === 0 ? (
+            <p className="text-sm text-muted-foreground py-8 text-center">已移除全部候选城市。</p>
+          ) : (
+            renderTable("max-h-[calc(100dvh-190px)]")
+          )}
+
+          <p className="text-xs text-muted-foreground leading-5">
+            注：高铁/火车站、机场与三甲医院距离均为球面直线距离；台风与地震为50年历史记录而非风险预测；点击表头县名可打开完整详情。
+          </p>
+        </div>
       </SheetContent>
     </Sheet>
   )

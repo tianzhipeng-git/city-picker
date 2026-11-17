@@ -18,12 +18,48 @@ const num =
 const wan = (v: number | null) => (v == null || Number.isNaN(v) ? "—" : `${(v / 10000).toFixed(1)}万`)
 
 export const SIX_DIMENSIONS = [
-  { weightKey: "w_climate", scoreKey: "score_climate", label: "气候与呼吸体感", short: "气候" },
-  { weightKey: "w_medical", scoreKey: "score_medical", label: "医疗安全感", short: "医疗" },
-  { weightKey: "w_transport", scoreKey: "score_transport", label: "交通连接度", short: "交通" },
-  { weightKey: "w_cost", scoreKey: "score_cost", label: "居住性价比", short: "成本" },
-  { weightKey: "w_livability", scoreKey: "score_livability", label: "生活与风物丰盈度", short: "风物" },
-  { weightKey: "w_safety", scoreKey: "score_safety", label: "灾害低暴露度", short: "安全" },
+  {
+    weightKey: "w_climate",
+    scoreKey: "score_climate",
+    label: "气候与呼吸体感",
+    short: "气候",
+    hint: "主要关联：1月/7月均温、舒适天数、年湿度、桑拿/湿冷天数、热浪天数、PM2.5 与县城驻地海拔。",
+  },
+  {
+    weightKey: "w_medical",
+    scoreKey: "score_medical",
+    label: "医疗安全感",
+    short: "医疗",
+    hint: "主要关联：最近三甲医院距离、本县三甲医院数，以及每千人医疗床位数（床位÷常住人口）。",
+  },
+  {
+    weightKey: "w_transport",
+    scoreKey: "score_transport",
+    label: "交通连接度",
+    short: "交通",
+    hint: "主要关联：最近高铁/动车站距离、客运火车站距离与航班机场直线距离。",
+  },
+  {
+    weightKey: "w_cost",
+    scoreKey: "score_cost",
+    label: "居住性价比",
+    short: "成本",
+    hint: "主要关联：二手房/新房均价亲民度，以及常住人口规模（约 35 万适中县城最优）。",
+  },
+  {
+    weightKey: "w_livability",
+    scoreKey: "score_livability",
+    label: "生活与风物丰盈度",
+    short: "风物",
+    hint: "主要关联：A/4A/5A 景区、地理标志产品、非遗与美食、传统村落，以及夜间灯光与连锁门店商业烟火。",
+  },
+  {
+    weightKey: "w_safety",
+    scoreKey: "score_safety",
+    label: "灾害低暴露度",
+    short: "安全",
+    hint: "主要关联：抗震设防烈度/地震加速度、邻近地震次数、台风次数与最大风速、地形起伏度、暴雨与热浪天数。",
+  },
 ] as const
 
 export const FALLBACK_CLUSTER_COLORS = [

@@ -55,9 +55,11 @@ export default function CountyCards({
               : item.housing_price_city != null
                 ? `地市 ${fmtMetric("housing_price_city", item.housing_price_city)}`
                 : "—"
+        const hasHighAlt = item.elevation_m != null && item.elevation_m >= 2500
+        const hasBadges = Boolean(item.cluster_name || item.is_pareto === 1 || tags.length > 0 || hasHighAlt)
         return (
           <Card key={item.code} className="city-card">
-            <CardHeader className="pb-3">
+            <CardHeader className="pb-0">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex flex-col gap-1.5">
                   <CardDescription>
@@ -75,31 +77,33 @@ export default function CountyCards({
                   <span>偏好匹配</span>
                 </div>
               </div>
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {item.cluster_name && (
-                  <Badge variant="outline" className="gap-1.5 font-normal">
-                    <span
-                      className="size-2 rounded-full shrink-0"
-                      style={{ backgroundColor: clusterColor(item.cluster_id, clusters) }}
-                    />
-                    {item.cluster_name}
-                  </Badge>
-                )}
-                {item.is_pareto === 1 && (
-                  <Badge variant="secondary" className="gap-1 bg-amber-500/15 text-amber-900 border-amber-500/30">
-                    <Sparkles size={11} />
-                    帕累托前沿
-                  </Badge>
-                )}
-                {tags.map((tag) => (
-                  <Badge key={tag} variant="outline" className="border-primary/35 bg-primary/5 text-primary">
-                    {tag}
-                  </Badge>
-                ))}
-                {item.elevation_m != null && item.elevation_m >= 2500 && (
-                  <Badge variant="destructive">高原 {fmtMetric("elevation_m", item.elevation_m)}m</Badge>
-                )}
-              </div>
+              {hasBadges && (
+                <div className="city-tags">
+                  {item.cluster_name && (
+                    <Badge variant="outline" className="gap-1.5 font-normal">
+                      <span
+                        className="size-2 rounded-full shrink-0"
+                        style={{ backgroundColor: clusterColor(item.cluster_id, clusters) }}
+                      />
+                      {item.cluster_name}
+                    </Badge>
+                  )}
+                  {item.is_pareto === 1 && (
+                    <Badge variant="secondary" className="gap-1 bg-amber-500/15 text-amber-900 border-amber-500/30">
+                      <Sparkles size={11} />
+                      帕累托前沿
+                    </Badge>
+                  )}
+                  {tags.map((tag) => (
+                    <Badge key={tag} variant="outline" className="border-primary/35 bg-primary/5 text-primary">
+                      {tag}
+                    </Badge>
+                  ))}
+                  {hasHighAlt && (
+                    <Badge variant="destructive">高原 {fmtMetric("elevation_m", item.elevation_m)}m</Badge>
+                  )}
+                </div>
+              )}
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <div className="grid grid-cols-3 gap-x-3 gap-y-2 rounded-lg bg-muted/50 p-2.5">
