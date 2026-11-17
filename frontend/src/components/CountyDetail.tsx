@@ -29,7 +29,12 @@ import {
   MonthlyClimateCard,
 } from "@/components/CountyDetailSections"
 
-export default function CountyDetail({
+function fmtWithUnit(key: string, v: number | null | undefined, unit: string): string {
+  const s = fmtMetric(key, v)
+  return s === "—" || s === "未收录" ? s : `${s}${unit}`
+}
+
+export function CountyDetail({
   code,
   mode = "drawer",
   weights,
@@ -59,7 +64,8 @@ export default function CountyDetail({
   onClose: () => void
 }) {
   const [state, setState] = useState<{ code: string; detail?: Detail; error?: string } | null>(null)
-  const [copied, setCopied] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle")
   const contentRef = useRef<HTMLDivElement>(null)
   const detail = state?.code === code ? (state.detail ?? null) : null
   const error = state?.code === code ? (state.error ?? "") : ""
@@ -81,7 +87,7 @@ export default function CountyDetail({
         if (e.name !== "AbortError") setState({ code, error: String(e) })
       })
     return () => controller.abort()
-  }, [code, isPage])
+  }, [code, isPage, retry])
 
   if (!code) return null
 
@@ -92,7 +98,7 @@ export default function CountyDetail({
 
   const renderScoreAndCalibration = (d: Detail) => (
     <div className="flex flex-col gap-4">
-      <section className="rounded-xl border bg-card p-4 flex flex-col gap-3">
+      <section className="rounded-xl border bg-card p-3.5 sm:p-4 flex flex-col gap-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <h3 className="text-sm font-semibold">六维正交生活评分</h3>
           <div className="flex items-center gap-2 text-xs text-muted-foreground flex-wrap">
@@ -114,15 +120,18 @@ export default function CountyDetail({
             return (
               <Tooltip key={dim.scoreKey}>
                 <TooltipTrigger asChild>
-                  <div className="flex items-center gap-3 text-sm cursor-help">
-                    <span className="w-32 text-muted-foreground shrink-0 text-xs sm:text-sm">{label}</span>
+                  <div
+                    tabIndex={0}
+                    className="flex items-center gap-2 sm:gap-3 text-sm cursor-help rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="w-28 sm:w-32 text-muted-foreground shrink-0 text-xs sm:text-sm truncate">{label}</span>
                     <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
                       <div
                         className="h-full rounded-full"
                         style={{ width: `${Math.max(0, Math.min(100, v ?? 0))}%`, background: scoreColor(v) }}
                       />
                     </div>
-                    <span className="w-10 text-right font-medium tabular-nums">{fmtMetric(dim.scoreKey, v)}</span>
+                    <span className="w-9 sm:w-10 text-right font-medium tabular-nums shrink-0">{fmtMetric(dim.scoreKey, v)}</span>
                   </div>
                 </TooltipTrigger>
                 <TooltipContent side="top" className="max-w-xs leading-5">
@@ -140,11 +149,11 @@ export default function CountyDetail({
           {d.cost_tier && <Badge variant="outline">{d.cost_tier}</Badge>}
           <Badge variant="secondary">{d.cost_is_imputed ? "区域分层回归推算分档" : "县域原生实测样本"}</Badge>
         </div>
-        <p>
+        <p className="break-words">
           {d.cost_is_imputed
             ? `该县暂无原生二手房均价挂牌样本（主表字段保持缺失，绝不伪造实测值）；模型综合属地市房价、常住人口、文旅溢价与枢纽邻近度推算属「${d.cost_tier || "—"}」区间参与性价比评分。`
-            : `县域原生实测二手房均价 ${fmtMetric("housing_price_county", d.housing_price_county)} 元/㎡（属地市背景 ${fmtMetric("housing_price_city", d.housing_price_city)} 元/㎡），直接计入居住性价比评分。`}
-          {d.osm_completeness != null && d.osm_completeness < 0.6
+            : `县域原生实测二手房均价 ${fmtWithUnit("housing_price_county", d.housing_price_county, " 元/㎡")}${d.housing_price_city != null ? `（属地市背景 ${fmtMetric("housing_price_city", d.housing_price_city)} 元/㎡）` : ""}，直接计入居住性价比评分。`}
+          {d.osm_completeness != null && !Number.isNaN(d.osm_completeness) && d.osm_completeness < 0.6
             ? ` 另：开放地图商业收录完备度约 ${Math.round(d.osm_completeness * 100)}%，已做防漏采经验贝叶斯平滑。`
             : ""}
         </p>
@@ -154,12 +163,12 @@ export default function CountyDetail({
 
   const renderMetaLine = (d: Detail) => (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs sm:text-sm text-muted-foreground">
-      <span>
+      <span className="break-words">
         {d.province_name} · {d.city_name} · 区划代码 {d.code}
       </span>
-      {d.lat != null && d.lng != null && (
+      {d.lat != null && d.lng != null && Number.isFinite(d.lat) && Number.isFinite(d.lng) && (
         <span className="inline-flex items-center gap-1.5 flex-wrap">
-          <span>·</span>
+          <span aria-hidden="true">·</span>
           <span className="tabular-nums font-mono text-xs text-foreground/80">
             {d.lat.toFixed(3)}°N, {d.lng.toFixed(3)}°E
           </span>
@@ -171,7 +180,7 @@ export default function CountyDetail({
               className="border-primary/35 text-primary hover:bg-primary/10 hover:text-primary"
               onClick={() => onLocateMap({ code: d.code, name: d.name, lat: d.lat!, lng: d.lng! })}
             >
-              <MapPin data-icon="inline-start" />
+              <MapPin data-icon="inline-start" aria-hidden="true" />
               地图定位
             </Button>
           )}
@@ -184,17 +193,18 @@ export default function CountyDetail({
     <>
       <Badge variant="outline">{d.type}</Badge>
       {d.cluster_name && (
-        <Badge variant="outline" className="gap-1.5 font-normal">
+        <Badge variant="outline" className="gap-1.5 font-normal max-w-full">
           <span
             className="size-2 rounded-full shrink-0"
             style={{ backgroundColor: clusterColor(d.cluster_id, clusters) }}
+            aria-hidden="true"
           />
-          {d.cluster_name}
+          <span className="truncate">{d.cluster_name}</span>
         </Badge>
       )}
       {d.is_pareto === 1 && (
         <Badge variant="secondary" className="gap-1 bg-amber-500/15 text-amber-900 border-amber-500/30">
-          <Sparkles size={11} />
+          <Sparkles size={11} aria-hidden="true" />
           帕累托前沿
         </Badge>
       )}
@@ -206,13 +216,13 @@ export default function CountyDetail({
     return (
       <article className="flex flex-col gap-5 pb-8">
         <div className="flex items-center justify-between gap-3 flex-wrap border-b pb-3.5">
-          <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="flex items-center gap-2.5 flex-wrap min-w-0">
             <Button variant="outline" size="sm" onClick={onClose}>
-              <ArrowLeft data-icon="inline-start" />
+              <ArrowLeft data-icon="inline-start" aria-hidden="true" />
               返回列表
             </Button>
             {detail && (
-              <span className="text-xs text-muted-foreground">
+              <span className="text-xs text-muted-foreground break-words">
                 {detail.province_name} / {detail.city_name} / <strong className="text-foreground">{detail.name}</strong>
               </span>
             )}
@@ -222,10 +232,11 @@ export default function CountyDetail({
               <Button
                 size="sm"
                 variant={isCompared ? "secondary" : "outline"}
+                aria-pressed={isCompared}
                 disabled={!isCompared && compareFull}
                 onClick={() => onToggleCompare(detail)}
               >
-                {isCompared ? <Check data-icon="inline-start" /> : <Plus data-icon="inline-start" />}
+                {isCompared ? <Check data-icon="inline-start" aria-hidden="true" /> : <Plus data-icon="inline-start" aria-hidden="true" />}
                 {isCompared ? "已在对比清单" : "加入对比"}
               </Button>
             )}
@@ -235,19 +246,19 @@ export default function CountyDetail({
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(location.href)
-                  setCopied(true)
-                  setTimeout(() => setCopied(false), 2000)
+                  setCopyState("copied")
                 } catch {
-                  // ignore clipboard errors
+                  setCopyState("error")
                 }
+                setTimeout(() => setCopyState("idle"), 2200)
               }}
             >
-              <Share2 data-icon="inline-start" />
-              {copied ? "已复制页面链接" : "分享此城页面"}
+              <Share2 data-icon="inline-start" aria-hidden="true" />
+              {copyState === "copied" ? "已复制页面链接" : copyState === "error" ? "请复制地址栏链接" : "分享此城页面"}
             </Button>
             {onExitFullPage && (
               <Button size="sm" variant="ghost" onClick={onExitFullPage}>
-                <Minimize2 data-icon="inline-start" />
+                <Minimize2 data-icon="inline-start" aria-hidden="true" />
                 收起为侧栏
               </Button>
             )}
@@ -256,9 +267,14 @@ export default function CountyDetail({
 
         {!detail ? (
           error ? (
-            <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-6 text-destructive">{error}</div>
+            <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-6 text-destructive flex flex-wrap items-center justify-between gap-3">
+              <span>{error}</span>
+              <Button variant="outline" size="sm" onClick={() => { setState(null); setRetry((v) => v + 1) }}>
+                重新加载
+              </Button>
+            </div>
           ) : (
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-4" role="status" aria-busy="true" aria-label="正在加载县域详情">
               <Skeleton className="h-32 w-full rounded-xl" />
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
                 <Skeleton className="h-24 rounded-xl" />
@@ -271,10 +287,10 @@ export default function CountyDetail({
           )
         ) : (
           <>
-            <header className="rounded-2xl border bg-card p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-              <div className="flex flex-col gap-2.5">
-                <div className="flex items-center flex-wrap gap-2.5">
-                  <h1 className="text-2xl sm:text-3xl font-semibold font-serif tracking-wide">{detail.name}</h1>
+            <header className="rounded-2xl border bg-card p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-5">
+              <div className="flex flex-col gap-2.5 min-w-0">
+                <div className="flex items-center flex-wrap gap-2">
+                  <h1 className="text-2xl sm:text-3xl font-semibold font-serif tracking-wide break-words">{detail.name}</h1>
                   {renderBadges(detail)}
                 </div>
                 {renderMetaLine(detail)}
@@ -289,16 +305,17 @@ export default function CountyDetail({
                 )}
               </div>
 
-              <div className="rounded-xl border bg-muted/35 px-5 py-3.5 flex items-center gap-6 shrink-0">
+              <div className="rounded-xl border bg-muted/35 px-4 py-3 sm:px-5 sm:py-3.5 flex flex-wrap items-center gap-4 sm:gap-6 shrink-0">
                 <div>
                   <div className="text-xs text-muted-foreground">当前六维偏好匹配分</div>
                   <div className="text-3xl font-bold tabular-nums mt-0.5" style={{ color: scoreColor(currentScore) }}>
                     {fmtMetric("weighted_index", currentScore)}
                   </div>
                 </div>
-                <div className="border-l pl-5 text-xs text-muted-foreground leading-5">
+                <div className="border-l pl-4 sm:pl-5 text-xs text-muted-foreground leading-5">
                   <div>
-                    康养基准：<strong className="text-foreground tabular-nums">{fmtMetric("lying_index", detail.lying_index)}</strong> 分
+                    康养基准：<strong className="text-foreground tabular-nums">{fmtMetric("lying_index", detail.lying_index)}</strong>
+                    {detail.lying_index != null ? " 分" : ""}
                   </div>
                   <div>气候口径：{modeLabel}</div>
                 </div>
@@ -308,11 +325,11 @@ export default function CountyDetail({
             <CoreSnapshotGrid detail={detail} isPage />
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-              <div className="lg:col-span-5 flex flex-col gap-4">
+              <div className="lg:col-span-5 flex flex-col gap-4 min-w-0">
                 {renderScoreAndCalibration(detail)}
                 <AccessAndMedicalCard detail={detail} />
               </div>
-              <div className="lg:col-span-7 flex flex-col gap-4">
+              <div className="lg:col-span-7 flex flex-col gap-4 min-w-0">
                 <MonthlyClimateCard detail={detail} tall />
                 <MiniLocationCard detail={detail} onLocateMap={onLocateMap} />
               </div>
@@ -340,8 +357,8 @@ export default function CountyDetail({
         showCloseButton={false}
         className="w-full sm:max-w-[820px] lg:max-w-[880px] overflow-y-auto p-0 gap-0"
       >
-        <div className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b bg-popover/95 backdrop-blur px-6 py-3">
-          <span className="text-xs text-muted-foreground truncate">
+        <div className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b bg-popover/95 backdrop-blur px-4 sm:px-6 py-2.5 sm:py-3">
+          <span className="text-xs text-muted-foreground truncate min-w-0">
             {detail ? `${detail.province_name} · ${detail.city_name} · ${detail.name}` : "县域详情"}
           </span>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -349,17 +366,18 @@ export default function CountyDetail({
               <Button
                 size="xs"
                 variant={isCompared ? "secondary" : "outline"}
+                aria-pressed={isCompared}
                 disabled={!isCompared && compareFull}
                 onClick={() => onToggleCompare(detail)}
               >
-                {isCompared ? <Check data-icon="inline-start" /> : <Plus data-icon="inline-start" />}
+                {isCompared ? <Check data-icon="inline-start" aria-hidden="true" /> : <Plus data-icon="inline-start" aria-hidden="true" />}
                 {isCompared ? "已对比" : "加入对比"}
               </Button>
             )}
             {onOpenFullPage && (
               <Button size="xs" variant="outline" onClick={onOpenFullPage}>
-                <Maximize2 data-icon="inline-start" />
-                全屏页面查看
+                <Maximize2 data-icon="inline-start" aria-hidden="true" />
+                全屏<span className="hidden sm:inline">页面查看</span>
               </Button>
             )}
             <Button size="icon-xs" variant="ghost" onClick={onClose} aria-label="关闭详情">
@@ -368,7 +386,7 @@ export default function CountyDetail({
           </div>
         </div>
 
-        <div className="p-6 flex flex-col gap-4">
+        <div className="p-4 sm:p-6 flex flex-col gap-4">
           {!detail ? (
             <>
               <SheetHeader className="p-0">
@@ -376,9 +394,14 @@ export default function CountyDetail({
                 <SheetDescription>正在读取县域六维画像、相似平替与溯源依据</SheetDescription>
               </SheetHeader>
               {error ? (
-                <div className="text-destructive mt-6">{error}</div>
+                <div className="mt-4 flex flex-wrap items-center gap-3 text-sm text-destructive">
+                  <span>{error}</span>
+                  <Button variant="outline" size="sm" onClick={() => { setState(null); setRetry((v) => v + 1) }}>
+                    重新加载
+                  </Button>
+                </div>
               ) : (
-                <div className="flex flex-col gap-3 mt-2">
+                <div className="flex flex-col gap-3 mt-2" role="status" aria-busy="true">
                   <Skeleton className="h-8 w-2/3" />
                   <Skeleton className="h-28 w-full" />
                   <Skeleton className="h-56 w-full" />
@@ -388,7 +411,7 @@ export default function CountyDetail({
           ) : (
             <>
               <SheetHeader className="p-0 gap-2">
-                <SheetTitle className="flex items-center flex-wrap gap-2 text-xl">
+                <SheetTitle className="flex items-center flex-wrap gap-2 text-xl break-words">
                   <span>{detail.name}</span>
                   {renderBadges(detail)}
                 </SheetTitle>
@@ -404,7 +427,7 @@ export default function CountyDetail({
                 )}
               </SheetHeader>
 
-              <div className="rounded-xl border p-4 bg-muted/30 flex items-center justify-between gap-4 flex-wrap">
+              <div className="rounded-xl border p-3.5 sm:p-4 bg-muted/30 flex items-center justify-between gap-3 sm:gap-4 flex-wrap">
                 <div>
                   <div className="text-xs text-muted-foreground">当前六维偏好匹配分</div>
                   <div className="flex items-baseline gap-2.5 mt-0.5">
@@ -416,11 +439,11 @@ export default function CountyDetail({
                     </span>
                   </div>
                 </div>
-                <div className="text-right text-xs text-muted-foreground leading-5">
+                <div className="text-left sm:text-right text-xs text-muted-foreground leading-5">
                   气候: {detail.climate_source || "气象站/再分析"} · {detail.climate_period || "2015–2024"}
                   <br />
-                  海拔: {fmtMetric("elevation_m", detail.elevation_m)} m · PM2.5:{" "}
-                  {fmtMetric("pm25_chap", detail.pm25_chap)} μg/m³
+                  海拔: {fmtWithUnit("elevation_m", detail.elevation_m, " m")} · PM2.5:{" "}
+                  {fmtWithUnit("pm25_chap", detail.pm25_chap, " μg/m³")}
                 </div>
               </div>
 
@@ -443,3 +466,5 @@ export default function CountyDetail({
     </Sheet>
   )
 }
+
+export default CountyDetail

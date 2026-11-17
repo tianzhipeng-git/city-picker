@@ -21,47 +21,58 @@ function SimilarList({
     <div className="grid grid-cols-1 gap-2">
       {items.map((it, idx) => {
         const priceLabel =
-          it.housing_price_county != null
+          it.housing_price_county != null && !Number.isNaN(it.housing_price_county)
             ? `${fmtMetric("housing_price_county", it.housing_price_county)} 元/㎡${it.cost_tier ? ` · ${it.cost_tier}` : ""}`
-            : `${it.cost_tier || "—"}（推算分档）`
+            : it.cost_tier
+              ? `${it.cost_tier}（推算分档）`
+              : "—"
+        const simLabel = Number.isFinite(it.similarity) ? `${it.similarity.toFixed(1)}%` : "—"
+        const scoreLabel =
+          it.lying_index != null && !Number.isNaN(it.lying_index) ? `${fmtMetric("lying_index", it.lying_index)}分` : "—"
+        const elevLabel =
+          it.elevation_m != null && !Number.isNaN(it.elevation_m) ? `${fmtMetric("elevation_m", it.elevation_m)}m` : "—"
+
         return (
           <button
             key={it.code}
             type="button"
+            aria-label={`查看 ${it.province_name} ${it.name} 详情`}
             onClick={() => onSelect(it.code)}
-            className="group w-full text-left rounded-xl border bg-card hover:border-primary/50 hover:bg-secondary/35 transition-colors p-3 flex flex-col gap-1.5"
+            className="group w-full min-w-0 text-left rounded-xl border bg-card hover:border-primary/50 hover:bg-secondary/35 transition-colors p-3 flex flex-col gap-1.5"
           >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-xs font-semibold text-muted-foreground tabular-nums">#{idx + 1}</span>
-                <strong className="text-sm font-semibold group-hover:text-primary inline-flex items-center gap-1 truncate">
-                  {it.name}
-                  <ArrowUpRight size={14} className="shrink-0 opacity-65 group-hover:opacity-100" />
+            <div className="flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-xs font-semibold text-muted-foreground tabular-nums shrink-0">#{idx + 1}</span>
+                <strong className="text-sm font-semibold group-hover:text-primary inline-flex items-center gap-1 shrink-0 max-w-[9.5rem] truncate">
+                  <span className="truncate">{it.name}</span>
+                  <ArrowUpRight size={14} className="shrink-0 opacity-65 group-hover:opacity-100" aria-hidden="true" />
                 </strong>
-                <span className="text-xs text-muted-foreground truncate">
+                <span className="text-xs text-muted-foreground truncate min-w-0">
                   {it.province_name} · {it.city_name}
                 </span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <Badge variant="secondary" className="text-[11px] tabular-nums">
-                  相似 {it.similarity.toFixed(1)}%
+                  相似 {simLabel}
                 </Badge>
                 <span
                   className="text-xs font-semibold tabular-nums"
                   style={{ color: scoreColor(it.lying_index) }}
                 >
-                  {fmtMetric("lying_index", it.lying_index)}分
+                  {scoreLabel}
                 </span>
               </div>
             </div>
 
-            <p className="text-xs text-foreground/85 leading-4">{it.reason}</p>
+            {it.reason && <p className="text-xs text-foreground/85 leading-4 break-words">{it.reason}</p>}
 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
               <span>居住成本：{priceLabel}</span>
-              <span>海拔 {fmtMetric("elevation_m", it.elevation_m)}m</span>
-              {it.hsr_distance_km != null && <span>高铁 {fmtMetric("hsr_distance_km", it.hsr_distance_km)}km</span>}
-              {it.tertiary_hospital_km != null && (
+              <span>海拔 {elevLabel}</span>
+              {it.hsr_distance_km != null && !Number.isNaN(it.hsr_distance_km) && (
+                <span>高铁 {fmtMetric("hsr_distance_km", it.hsr_distance_km)}km</span>
+              )}
+              {it.tertiary_hospital_km != null && !Number.isNaN(it.tertiary_hospital_km) && (
                 <span>三甲 {fmtMetric("tertiary_hospital_km", it.tertiary_hospital_km)}km</span>
               )}
             </div>
@@ -72,7 +83,7 @@ function SimilarList({
   )
 }
 
-export default function SimilarCounties({
+export function SimilarCounties({
   climate,
   alt,
   layout = "tabs",
@@ -90,10 +101,10 @@ export default function SimilarCounties({
   if (layout === "split") {
     return (
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="rounded-xl border bg-card p-4 flex flex-col gap-2.5">
-          <div className="flex items-center justify-between gap-2">
+        <div className="rounded-xl border bg-card p-3.5 sm:p-4 flex flex-col gap-2.5 min-w-0">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <h3 className="font-semibold text-sm inline-flex items-center gap-1.5">
-              <Coins size={15} className="text-primary" />
+              <Coins size={15} className="text-primary shrink-0" aria-hidden="true" />
               高性价比平替 Top 5
             </h3>
             <span className="text-xs text-muted-foreground">点击直接切换城市</span>
@@ -104,10 +115,10 @@ export default function SimilarCounties({
           <SimilarList items={alt} emptyText={altEmpty} onSelect={onSelect} />
         </div>
 
-        <div className="rounded-xl border bg-card p-4 flex flex-col gap-2.5">
-          <div className="flex items-center justify-between gap-2">
+        <div className="rounded-xl border bg-card p-3.5 sm:p-4 flex flex-col gap-2.5 min-w-0">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <h3 className="font-semibold text-sm inline-flex items-center gap-1.5">
-              <Compass size={15} className="text-primary" />
+              <Compass size={15} className="text-primary shrink-0" aria-hidden="true" />
               气候体感最相似 Top 5
             </h3>
             <span className="text-xs text-muted-foreground">17维马氏距离匹配</span>
@@ -122,17 +133,17 @@ export default function SimilarCounties({
   }
 
   return (
-    <section className="rounded-xl border bg-card p-4 flex flex-col gap-3">
+    <section className="rounded-xl border bg-card p-3.5 sm:p-4 flex flex-col gap-3 min-w-0">
       <Tabs defaultValue={alt.length > 0 ? "alt" : "climate"}>
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <TabsList>
-            <TabsTrigger value="alt" className="gap-1.5 text-xs">
-              <Coins size={13} />
-              高性价比平替 ({alt.length})
+          <TabsList className="w-full sm:w-auto grid grid-cols-2 sm:inline-flex">
+            <TabsTrigger value="alt" className="gap-1 text-xs px-2 sm:px-3 min-w-0 truncate">
+              <Coins size={13} className="shrink-0" aria-hidden="true" />
+              <span className="truncate">高性价比平替 ({alt.length})</span>
             </TabsTrigger>
-            <TabsTrigger value="climate" className="gap-1.5 text-xs">
-              <Compass size={13} />
-              气候相似推荐 ({climate.length})
+            <TabsTrigger value="climate" className="gap-1 text-xs px-2 sm:px-3 min-w-0 truncate">
+              <Compass size={13} className="shrink-0" aria-hidden="true" />
+              <span className="truncate">气候相似推荐 ({climate.length})</span>
             </TabsTrigger>
           </TabsList>
           <span className="text-xs text-muted-foreground">点击卡片直接切换查看</span>
@@ -155,3 +166,5 @@ export default function SimilarCounties({
     </section>
   )
 }
+
+export default SimilarCounties

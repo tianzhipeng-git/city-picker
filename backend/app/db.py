@@ -145,6 +145,18 @@ MIGRATION_COLS = [
 ]
 
 
+INDEXES = (
+    "CREATE INDEX IF NOT EXISTS county_similar_target ON county_similar(target_code)",
+    "CREATE INDEX IF NOT EXISTS observations_metric ON observations(metric)",
+    "CREATE INDEX IF NOT EXISTS observations_metric_scope_idx ON observations(metric, scope, code)",
+    "CREATE INDEX IF NOT EXISTS counties_cluster_idx ON counties(cluster_id)",
+    "CREATE INDEX IF NOT EXISTS counties_pareto_idx ON counties(is_pareto)",
+    "CREATE INDEX IF NOT EXISTS counties_province_idx ON counties(province_name)",
+    "CREATE INDEX IF NOT EXISTS counties_type_idx ON counties(type)",
+    "CREATE INDEX IF NOT EXISTS counties_lying_idx ON counties(lying_index)",
+)
+
+
 @contextmanager
 def connection():
     conn = get_conn()
@@ -155,27 +167,55 @@ def connection():
         conn.close()
 
 
-def get_conn() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+@contextmanager
+def read_connection():
+    conn = get_conn(readonly=True)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def get_conn(*, readonly: bool = False) -> sqlite3.Connection:
+    db_path = Path(DB_PATH)
+    if readonly:
+        uri = f"{db_path.resolve().as_uri()}?mode=ro"
+        conn = sqlite3.connect(uri, uri=True, timeout=5.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout=5000")
+        conn.execute("PRAGMA query_only=ON")
+        conn.execute("PRAGMA temp_store=MEMORY")
+        conn.execute("PRAGMA cache_size=-8000")
+        return conn
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_path, timeout=5.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=5000")
     conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA temp_store=MEMORY")
     return conn
 
 
 def init_db() -> None:
-    with connection() as conn:
-        conn.executescript(SCHEMA)
-        cols = {r[1] for r in conn.execute("PRAGMA table_info(counties)")}
-        for col in sorted(cols):
-            if col.startswith("score_") and col not in ACTIVE_SCORE_COLS:
-                conn.execute(f"ALTER TABLE counties DROP COLUMN {col}")
-                cols.remove(col)
-        for col, typ in MIGRATION_COLS:
-            if col not in cols:
-                conn.execute(f"ALTER TABLE counties ADD COLUMN {col} {typ}")
-        conn.execute("CREATE INDEX IF NOT EXISTS counties_cluster_idx ON counties(cluster_id)")
-        conn.execute("CREATE INDEX IF NOT EXISTS counties_pareto_idx ON counties(is_pareto)")
+    try:
+        with connection() as conn:
+            conn.executescript(SCHEMA)
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(counties)")}
+            for col in sorted(cols):
+                if col.startswith("score_") and col not in ACTIVE_SCORE_COLS:
+                    conn.execute(f"ALTER TABLE counties DROP COLUMN {col}")
+                    cols.remove(col)
+            for col, typ in MIGRATION_COLS:
+                if col not in cols:
+                    conn.execute(f"ALTER TABLE counties ADD COLUMN {col} {typ}")
+            for idx_sql in INDEXES:
+                conn.execute(idx_sql)
+    except sqlite3.OperationalError as exc:
+        if "readonly" not in str(exc).lower() or not Path(DB_PATH).exists():
+            raise
+        with read_connection() as conn:
+            conn.execute("SELECT 1 FROM counties LIMIT 1")
 
 
 def log_step(step: str, detail: str = "") -> None:

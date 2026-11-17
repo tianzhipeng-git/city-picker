@@ -1,5 +1,6 @@
+import { useEffect } from "react"
 import { Thermometer, Mountain, Home, TrainFront, MapPin, ShieldCheck, Compass } from "lucide-react"
-import { MapContainer, TileLayer, CircleMarker, Tooltip as MapTooltip } from "react-leaflet"
+import { MapContainer, TileLayer, CircleMarker, Tooltip as MapTooltip, useMap } from "react-leaflet"
 import "leaflet/dist/leaflet.css"
 import {
   ComposedChart,
@@ -62,14 +63,19 @@ const DETAIL_SECTIONS: { title: string; note?: string; keys: string[] }[] = [
   },
 ]
 
+function fmtWithUnit(key: string, v: number | null | undefined, unit: string): string {
+  const s = fmtMetric(key, v)
+  return s === "—" || s === "未收录" ? s : `${s}${unit}`
+}
+
 function fmtDistWithName(km: number | null | undefined, name: string | null | undefined) {
-  if (km == null) return "—"
+  if (km == null || Number.isNaN(km)) return "—"
   return name ? `${km.toFixed(1)} km · ${name}` : `${km.toFixed(1)} km`
 }
 
 export function CoreSnapshotGrid({ detail, isPage }: { detail: Detail; isPage: boolean }) {
   const housingPrimary =
-    detail.housing_price_county != null
+    detail.housing_price_county != null && !Number.isNaN(detail.housing_price_county)
       ? `${fmtMetric("housing_price_county", detail.housing_price_county)} 元/㎡`
       : detail.cost_tier
         ? `${detail.cost_tier}（推算）`
@@ -79,20 +85,20 @@ export function CoreSnapshotGrid({ detail, isPage }: { detail: Detail; isPage: b
     {
       icon: Thermometer,
       title: "冬夏均温与舒适期",
-      primary: `1月 ${fmtMetric("temp_jan", detail.temp_jan)}°C / 7月 ${fmtMetric("temp_jul", detail.temp_jul)}°C`,
-      sub: `舒适 ${fmtMetric("comfort_days", detail.comfort_days)} 天 · 桑拿 ${fmtMetric("muggy_days", detail.muggy_days)} 天 · 湿冷 ${fmtMetric("damp_cold_days", detail.damp_cold_days)} 天`,
+      primary: `1月 ${fmtWithUnit("temp_jan", detail.temp_jan, "°C")} / 7月 ${fmtWithUnit("temp_jul", detail.temp_jul, "°C")}`,
+      sub: `舒适 ${fmtWithUnit("comfort_days", detail.comfort_days, " 天")} · 桑拿 ${fmtWithUnit("muggy_days", detail.muggy_days, " 天")} · 湿冷 ${fmtWithUnit("damp_cold_days", detail.damp_cold_days, " 天")}`,
     },
     {
       icon: Mountain,
       title: "空气呼吸与海拔",
-      primary: `PM2.5 ${fmtMetric("pm25_chap", detail.pm25_chap)} μg/m³`,
-      sub: `空气优良 ${fmtMetric("aqi_good_days", detail.aqi_good_days)} 天 · 海拔 ${fmtMetric("elevation_m", detail.elevation_m)} m (起伏 ${fmtMetric("relief_5km_m", detail.relief_5km_m)} m)`,
+      primary: `PM2.5 ${fmtWithUnit("pm25_chap", detail.pm25_chap, " μg/m³")}`,
+      sub: `空气优良 ${fmtWithUnit("aqi_good_days", detail.aqi_good_days, " 天")} · 海拔 ${fmtWithUnit("elevation_m", detail.elevation_m, " m")} (起伏 ${fmtWithUnit("relief_5km_m", detail.relief_5km_m, " m")})`,
     },
     {
       icon: Home,
       title: "居住成本与商业",
       primary: housingPrimary,
-      sub: `属地市 ${fmtMetric("housing_price_city", detail.housing_price_city)} 元/㎡ · 连锁门店 ${fmtMetric("chain_stores", detail.chain_stores)}`,
+      sub: `属地市 ${fmtWithUnit("housing_price_city", detail.housing_price_city, " 元/㎡")} · 连锁门店 ${fmtWithUnit("chain_stores", detail.chain_stores, " 家")}`,
     },
     {
       icon: TrainFront,
@@ -107,13 +113,13 @@ export function CoreSnapshotGrid({ detail, isPage }: { detail: Detail; isPage: b
       {cards.map((c) => {
         const Icon = c.icon
         return (
-          <div key={c.title} className="rounded-xl border bg-card p-3.5 flex flex-col gap-1.5">
+          <div key={c.title} className="rounded-xl border bg-card p-3.5 flex flex-col gap-1.5 min-w-0">
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Icon size={14} className="text-primary shrink-0" />
+              <Icon size={14} className="text-primary shrink-0" aria-hidden="true" />
               <span>{c.title}</span>
             </div>
-            <div className="text-sm font-semibold tabular-nums leading-snug">{c.primary}</div>
-            <div className="text-xs text-muted-foreground leading-relaxed">{c.sub}</div>
+            <div className="text-sm font-semibold tabular-nums leading-snug break-words">{c.primary}</div>
+            <div className="text-xs text-muted-foreground leading-relaxed break-words">{c.sub}</div>
           </div>
         )
       })}
@@ -122,9 +128,11 @@ export function CoreSnapshotGrid({ detail, isPage }: { detail: Detail; isPage: b
 }
 
 export function MonthlyClimateCard({ detail, tall }: { detail: Detail; tall?: boolean }) {
-  if (!detail.monthly_climate.length) return null
+  const monthly = Array.isArray(detail.monthly_climate) ? detail.monthly_climate : []
+  const chartHeight = tall ? 240 : 192
+
   return (
-    <section className="rounded-xl border bg-card p-4 flex flex-col gap-3">
+    <section className="rounded-xl border bg-card p-3.5 sm:p-4 flex flex-col gap-3 min-w-0">
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
           <h3 className="font-semibold text-sm">月度温湿与降水节律（多年平均）</h3>
@@ -133,30 +141,52 @@ export function MonthlyClimateCard({ detail, tall }: { detail: Detail; tall?: bo
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
-          <Badge variant="outline" className="font-normal">年均温 {fmtMetric("temp_annual", detail.temp_annual)}°C</Badge>
-          <Badge variant="outline" className="font-normal">年降水 {fmtMetric("precip_annual", detail.precip_annual)}mm</Badge>
-          <Badge variant="outline" className="font-normal">日照 {fmtMetric("sunshine_hours", detail.sunshine_hours)}h</Badge>
+          <Badge variant="outline" className="font-normal">年均温 {fmtWithUnit("temp_annual", detail.temp_annual, "°C")}</Badge>
+          <Badge variant="outline" className="font-normal">年降水 {fmtWithUnit("precip_annual", detail.precip_annual, "mm")}</Badge>
+          <Badge variant="outline" className="font-normal">日照 {fmtWithUnit("sunshine_hours", detail.sunshine_hours, "h")}</Badge>
         </div>
       </div>
-      <div className={tall ? "h-60" : "h-48"}>
-        <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={detail.monthly_climate} margin={{ top: 8, right: -10, left: -18, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-            <ReferenceArea yAxisId="temp" y1={15} y2={26} fill="#24644f" fillOpacity={0.08} />
-            <XAxis dataKey="month" tickFormatter={(m) => `${m}月`} fontSize={11} />
-            <YAxis yAxisId="temp" fontSize={11} unit="°" />
-            <YAxis yAxisId="precip" orientation="right" fontSize={11} unit="mm" width={42} />
-            <Tooltip
-              formatter={(value, name) => [`${value}${name === "气温" ? " °C" : " mm"}`, name]}
-              labelFormatter={(m) => `${m}月平均`}
-            />
-            <Bar yAxisId="precip" dataKey="precip" name="降水" fill="#93c5fd" opacity={0.72} radius={[3, 3, 0, 0]} isAnimationActive={false} />
-            <Line yAxisId="temp" dataKey="temp" name="气温" stroke="#dc2626" strokeWidth={2.2} dot={{ r: 2.8 }} isAnimationActive={false} />
-          </ComposedChart>
-        </ResponsiveContainer>
-      </div>
+      {monthly.length > 0 ? (
+        <div className={`${tall ? "h-60" : "h-48"} w-full min-w-0`}>
+          <ResponsiveContainer width="100%" height={chartHeight} minWidth={1} debounce={50}>
+            <ComposedChart data={monthly} margin={{ top: 8, right: -8, left: -18, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+              <ReferenceArea yAxisId="temp" y1={15} y2={26} fill="#24644f" fillOpacity={0.08} />
+              <XAxis dataKey="month" tickFormatter={(m) => `${m}月`} fontSize={11} />
+              <YAxis yAxisId="temp" fontSize={11} unit="°" />
+              <YAxis yAxisId="precip" orientation="right" fontSize={11} unit="mm" width={44} />
+              <Tooltip
+                formatter={(value, name) => [
+                  value != null && Number.isFinite(Number(value))
+                    ? `${Number(value).toFixed(1)}${name === "气温" ? " °C" : " mm"}`
+                    : "—",
+                  name,
+                ]}
+                labelFormatter={(m) => `${m}月平均`}
+              />
+              <Bar yAxisId="precip" dataKey="precip" name="降水" fill="#93c5fd" opacity={0.72} radius={[3, 3, 0, 0]} isAnimationActive={false} />
+              <Line yAxisId="temp" dataKey="temp" name="气温" stroke="#dc2626" strokeWidth={2.2} dot={{ r: 2.8 }} isAnimationActive={false} />
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
+      ) : (
+        <p className="rounded-lg bg-muted/35 py-6 text-center text-xs text-muted-foreground">
+          该县暂无完整月度温湿序列记录
+        </p>
+      )}
     </section>
   )
+}
+
+function MiniMapResizeObserver() {
+  const map = useMap()
+  useEffect(() => {
+    const el = map.getContainer()
+    const ro = new ResizeObserver(() => map.invalidateSize())
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [map])
+  return null
 }
 
 export function MiniLocationCard({
@@ -166,14 +196,14 @@ export function MiniLocationCard({
   detail: Detail
   onLocateMap?: (pt: { code: string; name: string; lat: number; lng: number }) => void
 }) {
-  if (detail.lat == null || detail.lng == null) return null
+  if (detail.lat == null || detail.lng == null || !Number.isFinite(detail.lat) || !Number.isFinite(detail.lng)) return null
   const pt = { code: detail.code, name: detail.name, lat: detail.lat, lng: detail.lng }
   return (
-    <section className="rounded-xl border bg-card p-4 flex flex-col gap-3">
+    <section className="rounded-xl border bg-card p-3.5 sm:p-4 flex flex-col gap-3 min-w-0">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div>
           <h3 className="font-semibold text-sm inline-flex items-center gap-1.5">
-            <Compass size={15} className="text-primary" />
+            <Compass size={15} className="text-primary shrink-0" aria-hidden="true" />
             地理位置与周边视野
           </h3>
           <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
@@ -183,21 +213,25 @@ export function MiniLocationCard({
         </div>
         {onLocateMap && (
           <Button size="xs" variant="outline" onClick={() => onLocateMap(pt)}>
-            <MapPin data-icon="inline-start" />
+            <MapPin data-icon="inline-start" aria-hidden="true" />
             在漫游地图中展开
           </Button>
         )}
       </div>
-      <div className="h-60 rounded-lg overflow-hidden border">
+      <div className="h-56 sm:h-60 rounded-lg overflow-hidden border bg-muted/40">
         <MapContainer
           key={detail.code}
+          preferCanvas
           center={[detail.lat, detail.lng]}
           zoom={8}
+          minZoom={4}
+          maxZoom={15}
           scrollWheelZoom={false}
-          className="h-full w-full"
+          className="h-full w-full bg-muted/40"
         >
+          <MiniMapResizeObserver />
           <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>'
             url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
           <CircleMarker
@@ -220,14 +254,19 @@ export function AccessAndMedicalCard({ detail }: { detail: Detail }) {
     ["最近高铁 / 动车站", fmtDistWithName(detail.hsr_distance_km, detail.nearest_hsr_name)],
     ["最近普速 / 客运火车站", fmtDistWithName(detail.rail_distance_km, detail.nearest_rail_name)],
     ["最近民航航班机场", fmtDistWithName(detail.airport_distance_km, detail.airport_name)],
-    ["本县核验三甲医院数", detail.tertiary_hospitals === null ? "待核验(市辖区)" : `${detail.tertiary_hospitals} 家`],
+    [
+      "本县核验三甲医院数",
+      detail.tertiary_hospitals == null || Number.isNaN(detail.tertiary_hospitals)
+        ? "待核验(市辖区)"
+        : `${detail.tertiary_hospitals} 家`,
+    ],
     ["最近核验三甲医院", fmtDistWithName(detail.tertiary_hospital_km, detail.nearest_tertiary_hospital), true],
   ]
   return (
-    <section className="rounded-xl border bg-card p-4 flex flex-col gap-3">
+    <section className="rounded-xl border bg-card p-3.5 sm:p-4 flex flex-col gap-3 min-w-0">
       <div>
         <h3 className="font-semibold text-sm inline-flex items-center gap-1.5">
-          <ShieldCheck size={15} className="text-primary" />
+          <ShieldCheck size={15} className="text-primary shrink-0" aria-hidden="true" />
           交通枢纽与三甲医疗可达性
         </h3>
         <p className="text-xs text-muted-foreground mt-0.5">
@@ -238,10 +277,10 @@ export function AccessAndMedicalCard({ detail }: { detail: Detail }) {
         {rows.map(([lbl, val, span2]) => (
           <div
             key={lbl}
-            className={`flex items-baseline justify-between gap-3 border-b border-border/50 py-1.5 last:border-0 ${span2 ? "sm:col-span-2" : ""}`}
+            className={`flex items-baseline justify-between gap-3 border-b border-border/50 py-1.5 last:border-0 min-w-0 ${span2 ? "sm:col-span-2" : ""}`}
           >
             <span className="text-muted-foreground shrink-0 text-xs sm:text-sm">{lbl}</span>
-            <span className="tabular-nums font-medium text-right">{val}</span>
+            <span className="tabular-nums font-medium text-right break-words min-w-0">{val}</span>
           </div>
         ))}
       </div>
@@ -253,27 +292,28 @@ export function MetricCategoryCards({ detail, isPage }: { detail: Detail; isPage
   return (
     <div className={`grid gap-4 ${isPage ? "grid-cols-1 lg:grid-cols-2" : "grid-cols-1"}`}>
       {DETAIL_SECTIONS.map((sec) => (
-        <section key={sec.title} className="rounded-xl border bg-card p-4 flex flex-col gap-3">
+        <section key={sec.title} className="rounded-xl border bg-card p-3.5 sm:p-4 flex flex-col gap-3 min-w-0">
           <div>
             <h3 className="font-semibold text-sm">{sec.title}</h3>
             {sec.note && <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{sec.note}</p>}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">
             {sec.title === "地形海拔与灾害设防" && (
-              <div className="flex items-baseline justify-between gap-2 border-b border-border/50 py-1.5 text-sm">
-                <span className="text-muted-foreground text-xs">坐标空间口径</span>
-                <span className="font-medium text-right text-xs sm:text-sm">{detail.coord_scope || "—"}</span>
+              <div className="flex items-baseline justify-between gap-2 border-b border-border/50 py-1.5 text-sm min-w-0">
+                <span className="text-muted-foreground text-xs shrink-0">坐标空间口径</span>
+                <span className="font-medium text-right text-xs sm:text-sm break-words min-w-0">{detail.coord_scope || "—"}</span>
               </div>
             )}
             {sec.keys.map((k) => {
               const raw = (detail as unknown as Record<string, number | null | undefined>)[k]
               const formatted = fmtMetric(k, raw)
+              const showUnit = raw != null && !Number.isNaN(raw) && Boolean(METRICS[k]?.unit) && formatted !== "未收录" && formatted !== "—"
               return (
-                <div key={k} className="flex items-baseline justify-between gap-2 border-b border-border/50 py-1.5 text-sm">
-                  <span className="text-muted-foreground text-xs">{METRICS[k]?.label || k}</span>
-                  <span className="tabular-nums font-medium text-right">
+                <div key={k} className="flex items-baseline justify-between gap-2 border-b border-border/50 py-1.5 text-sm min-w-0">
+                  <span className="text-muted-foreground text-xs min-w-0 truncate">{METRICS[k]?.label || k}</span>
+                  <span className="tabular-nums font-medium text-right shrink-0">
                     {formatted}
-                    {raw != null && METRICS[k]?.unit && formatted !== "未收录" && (
+                    {showUnit && (
                       <span className="text-xs font-normal text-muted-foreground ml-0.5">{METRICS[k].unit}</span>
                     )}
                   </span>
@@ -309,42 +349,67 @@ function isCuratedEntry(o: Observation): boolean {
   return o.metric in EVIDENCE_LABELS || o.metric === "gi_products_list" || PREFIX_BADGES.some(([p]) => o.metric.startsWith(p))
 }
 
-function renderEvidenceCard(o: Observation) {
+function formatObsValue(o: Observation): string {
+  if (o.value != null && !Number.isNaN(o.value)) {
+    return `${o.value.toLocaleString("zh-CN")}${o.unit ? ` ${o.unit}` : ""}`
+  }
+  return o.text_value || "—"
+}
+
+function renderSourceRef(o: Observation, className?: string) {
+  const safeUrl = o.source_url && /^https?:\/\//i.test(o.source_url) ? o.source_url : ""
+  if (!safeUrl) {
+    return <span className={`text-xs text-muted-foreground ${className || ""}`}>{o.source || "官方资料"}</span>
+  }
   return (
-    <article key={`${o.metric}-${o.source}`} className="rounded-lg border bg-muted/40 p-3 flex flex-col gap-1.5">
+    <a
+      className={`source-link ${className || ""}`}
+      href={safeUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      {o.source} ↗
+    </a>
+  )
+}
+
+function renderEvidenceCard(o: Observation, idx: number) {
+  const titleText = o.text_value || `${EVIDENCE_LABELS[o.metric] || o.metric}：${formatObsValue(o)}`
+  return (
+    <article key={`${o.metric}-${o.source}-${idx}`} className="rounded-lg border bg-muted/40 p-3 flex flex-col gap-1.5 min-w-0">
       <div className="flex items-center justify-between gap-2">
         <Badge variant="secondary" className="text-[11px]">{badgeLabel(o.metric)}</Badge>
-        <span className="text-[11px] text-muted-foreground">{o.period}</span>
+        <span className="text-[11px] text-muted-foreground shrink-0">{o.period}</span>
       </div>
-      <strong className="text-sm leading-snug">
-        {o.text_value || `${EVIDENCE_LABELS[o.metric] || o.metric}：${o.value?.toLocaleString()} ${o.unit}`}
-      </strong>
-      <p className="text-xs text-muted-foreground leading-relaxed">{o.method}</p>
-      <a className="source-link mt-auto pt-1" href={o.source_url} target="_blank" rel="noreferrer">{o.source} ↗</a>
+      <strong className="text-sm leading-snug break-words">{titleText}</strong>
+      <p className="text-xs text-muted-foreground leading-relaxed break-words">{o.method}</p>
+      {renderSourceRef(o, "mt-auto pt-1")}
     </article>
   )
 }
 
 export function EvidenceSection({ detail, isPage }: { detail: Detail; isPage: boolean }) {
-  const curated = detail.observations.filter(isCuratedEntry)
+  const observations = Array.isArray(detail.observations) ? detail.observations : []
+  const sourceNotes = Array.isArray(detail.source_notes) ? detail.source_notes : []
+  const curated = observations.filter(isCuratedEntry)
   const limit = isPage ? 12 : 8
   const preview = curated.slice(0, limit)
   const rest = curated.slice(limit)
   const gridCols = isPage ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" : "grid-cols-1 sm:grid-cols-2"
 
   return (
-    <section className="rounded-xl border bg-card p-4 flex flex-col gap-4">
+    <section className="rounded-xl border bg-card p-3.5 sm:p-4 flex flex-col gap-4 min-w-0">
       <div>
         <h3 className="font-semibold text-sm">地方名录与官方溯源资料</h3>
         <p className="text-xs text-muted-foreground mt-0.5">收录国家级非遗、5A景区、地理标志特产、老字号及统计公报可核验条目。</p>
       </div>
       {preview.length ? (
         <>
-          <div className={`grid gap-2.5 ${gridCols}`}>{preview.map(renderEvidenceCard)}</div>
+          <div className={`grid gap-2.5 ${gridCols}`}>{preview.map((o, i) => renderEvidenceCard(o, i))}</div>
           {rest.length > 0 && (
             <details>
               <summary className="cursor-pointer text-sm font-medium text-primary">展开其余 {rest.length} 条名录记录</summary>
-              <div className={`grid gap-2.5 mt-2.5 ${gridCols}`}>{rest.map(renderEvidenceCard)}</div>
+              <div className={`grid gap-2.5 mt-2.5 ${gridCols}`}>{rest.map((o, i) => renderEvidenceCard(o, limit + i))}</div>
             </details>
           )}
         </>
@@ -355,16 +420,16 @@ export function EvidenceSection({ detail, isPage }: { detail: Detail; isPage: bo
       )}
       <div className="flex flex-col gap-2.5 border-t pt-3">
         <details>
-          <summary className="cursor-pointer text-sm font-medium">查看逐条取数依据（{detail.observations.length} 条）</summary>
+          <summary className="cursor-pointer text-sm font-medium">查看逐条取数依据（{observations.length} 条）</summary>
           <div className={`grid gap-3 mt-3 ${isPage ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1"}`}>
-            {detail.observations.map((o, idx) => (
-              <div key={`${o.metric}-${o.source}-${idx}`} className="rounded-lg bg-muted/35 p-2.5 text-xs leading-5">
+            {observations.map((o, idx) => (
+              <div key={`${o.metric}-${o.source}-${idx}`} className="rounded-lg bg-muted/35 p-2.5 text-xs leading-5 min-w-0 break-words">
                 <strong>
-                  {METRICS[o.metric]?.label || EVIDENCE_LABELS[o.metric] || o.metric} · {o.value !== null ? `${o.value} ${o.unit}` : o.text_value || "记录"}
+                  {METRICS[o.metric]?.label || EVIDENCE_LABELS[o.metric] || o.metric} · {formatObsValue(o)}
                 </strong>
                 <p>{o.text_value ? `${o.text_value} · ` : ""}{o.period} · {o.scope}</p>
                 <p className="text-muted-foreground">{o.method}</p>
-                <a className="source-link" href={o.source_url} target="_blank" rel="noreferrer">{o.source} ↗</a>
+                {renderSourceRef(o)}
               </div>
             ))}
           </div>
@@ -372,8 +437,8 @@ export function EvidenceSection({ detail, isPage }: { detail: Detail; isPage: bo
         <details>
           <summary className="cursor-pointer text-sm font-medium">指标口径与缺失说明</summary>
           <div className="flex flex-col gap-2.5 mt-3">
-            {detail.source_notes.map((s) => (
-              <p key={s.id} className="text-xs leading-5"><strong>{s.title}：</strong>{s.note}</p>
+            {sourceNotes.map((s) => (
+              <p key={s.id} className="text-xs leading-5 break-words"><strong>{s.title}：</strong>{s.note}</p>
             ))}
           </div>
         </details>

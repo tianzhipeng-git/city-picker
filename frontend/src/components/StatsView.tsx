@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts"
@@ -30,7 +31,14 @@ const SHOW_KEYS = [
   "eq_count_50y",
 ]
 
-export default function StatsView({
+function fmtStatValue(v: unknown, unit: string): string {
+  const n = typeof v === "number" ? v : Number(v)
+  if (v == null || !Number.isFinite(n)) return "—"
+  const formatted = n.toLocaleString("zh-CN", { maximumFractionDigits: 1 })
+  return unit ? `${formatted}${unit}` : formatted
+}
+
+export function StatsView({
   onSelectCounty,
   onFilterCluster,
 }: {
@@ -40,18 +48,28 @@ export default function StatsView({
   const [mode, setMode] = useState<"clusters" | "distributions">("clusters")
   const [dist, setDist] = useState<Record<string, Distribution> | null>(null)
   const [error, setError] = useState("")
+  const [retry, setRetry] = useState(0)
 
   useEffect(() => {
     if (mode !== "distributions" || dist) return
-    fetchDistributions()
-      .then(setDist)
-      .catch((e) => setError(String(e)))
-  }, [mode, dist])
+    const controller = new AbortController()
+    fetchDistributions(controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setDist(res)
+          setError("")
+        }
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted && (e as Error)?.name !== "AbortError") setError(String(e))
+      })
+    return () => controller.abort()
+  }, [mode, dist, retry])
 
   return (
     <section className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <p className="eyebrow">DATA MINING & DISTRIBUTIONS</p>
           <h2 className="section-title">生活方式原型与全国分布</h2>
           <p className="text-sm text-muted-foreground mt-1">
@@ -60,16 +78,17 @@ export default function StatsView({
         </div>
         <ToggleGroup
           type="single"
+          aria-label="统计视图模式切换"
           value={mode}
           onValueChange={(v) => {
             if (v === "clusters" || v === "distributions") setMode(v)
           }}
-          className="border rounded-lg p-1 bg-card"
+          className="border rounded-lg p-1 bg-card w-full sm:w-auto"
         >
-          <ToggleGroupItem value="clusters" className="px-3 text-xs h-8">
+          <ToggleGroupItem value="clusters" className="flex-1 sm:flex-initial px-2.5 sm:px-3 text-xs h-8 min-w-0 truncate">
             7大生活方式原型探索
           </ToggleGroupItem>
-          <ToggleGroupItem value="distributions" className="px-3 text-xs h-8">
+          <ToggleGroupItem value="distributions" className="flex-1 sm:flex-initial px-2.5 sm:px-3 text-xs h-8 min-w-0 truncate">
             单指标分布直方图
           </ToggleGroupItem>
         </ToggleGroup>
@@ -80,10 +99,22 @@ export default function StatsView({
       ) : error ? (
         <Alert variant="destructive">
           <AlertTitle>统计加载失败</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription className="flex flex-wrap items-center gap-3">
+            <span>{error}</span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setError("")
+                setRetry((v) => v + 1)
+              }}
+            >
+              重新加载
+            </Button>
+          </AlertDescription>
         </Alert>
       ) : !dist ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" role="status" aria-busy="true" aria-label="正在加载分布直方图">
           {Array.from({ length: 9 }).map((_, i) => (
             <Skeleton key={i} className="h-56" />
           ))}
@@ -93,58 +124,77 @@ export default function StatsView({
           {SHOW_KEYS.filter((k) => dist[k] && METRICS[k]).map((k) => {
             const d = dist[k]
             const meta = METRICS[k]
-            const data = d.bins.map((b) => ({
+            const bins = Array.isArray(d.bins) ? d.bins : []
+            const data = bins.map((b) => ({
               label: b.from,
               count: b.count,
               range: `${b.from} ~ ${b.to}`,
             }))
-            const medianIdx = d.bins.findIndex((b) => b.from <= d.median && d.median < b.to)
+            const medianIdx = bins.findIndex(
+              (b, idx) =>
+                b.from <= d.median && (d.median < b.to || (idx === bins.length - 1 && d.median <= b.to)),
+            )
             return (
-              <Card key={k}>
+              <Card key={k} className="min-w-0">
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-sm flex items-baseline justify-between">
-                    <span>{meta.label}</span>
-                    <span className="text-xs font-normal text-muted-foreground">n={d.n.toLocaleString()}</span>
+                  <CardTitle className="text-sm flex items-baseline justify-between gap-2">
+                    <span className="truncate">{meta.label}</span>
+                    <span className="text-xs font-normal text-muted-foreground tabular-nums shrink-0">
+                      n={Number.isFinite(d.n) ? d.n.toLocaleString("zh-CN") : "—"}
+                    </span>
                   </CardTitle>
                 </CardHeader>
-                <CardContent>
-                  <div className="h-32">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={data} margin={{ top: 4, right: 0, left: -28, bottom: 0 }}>
-                        <XAxis
-                          dataKey="label"
-                          fontSize={10}
-                          interval={5}
-                          tickFormatter={(v) => Number(v).toLocaleString()}
-                        />
-                        <YAxis fontSize={10} />
-                        <Tooltip
-                          formatter={(value, _name, item) => [
-                            `${value} 个县`,
-                            `${meta.label} ${(item?.payload as { range?: string })?.range ?? ""}${meta.unit}`,
-                          ]}
-                        />
-                        <ReferenceLine
-                          x={medianIdx >= 0 ? data[medianIdx].label : undefined}
-                          stroke="#888"
-                          strokeDasharray="3 3"
-                        />
-                        <Bar dataKey="count" fill="var(--primary)" radius={[2, 2, 0, 0]} isAnimationActive={false} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
+                <CardContent className="min-w-0">
+                  {data.length > 0 && d.n > 0 ? (
+                    <div className="h-32 w-full min-w-0">
+                      <ResponsiveContainer width="100%" height={128} minWidth={1} debounce={50}>
+                        <BarChart data={data} margin={{ top: 4, right: 4, left: -24, bottom: 0 }}>
+                          <XAxis
+                            dataKey="label"
+                            fontSize={10}
+                            interval={5}
+                            tickFormatter={(v) =>
+                              v != null && Number.isFinite(Number(v))
+                                ? Number(v).toLocaleString("zh-CN", { maximumFractionDigits: 1 })
+                                : ""
+                            }
+                          />
+                          <YAxis fontSize={10} width={44} />
+                          <Tooltip
+                            formatter={(value, _name, item) => [
+                              value != null && Number.isFinite(Number(value))
+                                ? `${Number(value).toLocaleString("zh-CN")} 个县`
+                                : "—",
+                              `${meta.label} ${(item?.payload as { range?: string })?.range ?? ""}${meta.unit}`,
+                            ]}
+                          />
+                          <ReferenceLine
+                            x={medianIdx >= 0 ? data[medianIdx].label : undefined}
+                            stroke="#888"
+                            strokeDasharray="3 3"
+                          />
+                          <Bar dataKey="count" fill="var(--primary)" radius={[2, 2, 0, 0]} isAnimationActive={false} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  ) : (
+                    <p className="h-32 flex items-center justify-center rounded-lg bg-muted/35 text-xs text-muted-foreground">
+                      暂无有效分布样本
+                    </p>
+                  )}
                   <div className="grid grid-cols-4 gap-1 mt-2 text-center">
-                    {[
-                      ["均值", d.mean],
-                      ["中位数", d.median],
-                      ["P25", d.p25],
-                      ["P75", d.p75],
-                    ].map(([label, v]) => (
-                      <div key={label as string} className="rounded bg-muted/50 py-1">
+                    {(
+                      [
+                        ["均值", d.mean],
+                        ["中位数", d.median],
+                        ["P25", d.p25],
+                        ["P75", d.p75],
+                      ] as const
+                    ).map(([label, v]) => (
+                      <div key={label} className="rounded bg-muted/50 py-1 px-0.5 min-w-0">
                         <div className="text-[10px] text-muted-foreground">{label}</div>
-                        <div className="text-xs font-medium tabular-nums">
-                          {Number(v).toLocaleString()}
-                          {meta.unit}
+                        <div className="text-[11px] sm:text-xs font-medium tabular-nums truncate">
+                          {fmtStatValue(v, meta.unit)}
                         </div>
                       </div>
                     ))}
@@ -158,3 +208,5 @@ export default function StatsView({
     </section>
   )
 }
+
+export default StatsView

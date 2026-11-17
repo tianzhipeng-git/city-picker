@@ -1,6 +1,6 @@
 """Source inventory: coverage means availability, not accuracy."""
-from fastapi import APIRouter
-from .db import connection
+from fastapi import APIRouter, Response
+from .db import read_connection
 router = APIRouter()
 
 # 仅旧 OSM/Wikidata 未收录即填 0 的存量列扣减 zeros；其余物理/核实 0（如内陆 0 台风、核实 0 三甲）均为有效覆盖。
@@ -122,26 +122,48 @@ CATALOG = [
 ]
 
 
-def county_evidence(code):
-    with connection() as conn:
-        observations = [dict(r) for r in conn.execute('SELECT * FROM observations WHERE code=? ORDER BY metric, period DESC', (code,))]
+_COL_SOURCES = tuple(s for s in CATALOG if s['column'])
+assert all(s['column'].isidentifier() for s in _COL_SOURCES)
+
+
+def county_evidence(code, conn=None):
+    sql = 'SELECT * FROM observations WHERE code=? ORDER BY metric, period DESC'
+    if conn is not None:
+        observations = [dict(r) for r in conn.execute(sql, (code,))]
+    else:
+        with read_connection() as c:
+            observations = [dict(r) for r in c.execute(sql, (code,))]
     return {'observations': observations, 'source_notes': CATALOG}
 
 
 @router.get('/api/sources')
-def sources():
-    with connection() as conn:
-        total = conn.execute('SELECT COUNT(*) FROM counties').fetchone()[0]
+def sources(response: Response):
+    response.headers['Cache-Control'] = 'public, max-age=300, stale-while-revalidate=600'
+    select_parts = ['COUNT(*)']
+    for s in _COL_SOURCES:
+        col = s['column']
+        select_parts.append(f'COUNT({col})')
+        select_parts.append(f'COALESCE(SUM({col}=0), 0)')
+    with read_connection() as conn:
+        agg = conn.execute(f"SELECT {', '.join(select_parts)} FROM counties").fetchone()
+        total = agg[0]
+        col_stats = {
+            s['id']: (agg[1 + idx * 2], agg[2 + idx * 2])
+            for idx, s in enumerate(_COL_SOURCES)
+        }
         items = []
         for source in CATALOG:
             if source['column']:
-                col = source['column']
-                row = conn.execute(f'SELECT COUNT({col}), SUM({col}=0) FROM counties').fetchone()
-                available, zeros = row[0], row[1] or 0
+                available, zeros = col_stats[source['id']]
                 if source['id'] in UNRECORDED_ZERO_IDS:
                     available -= zeros
             else:
-                available = conn.execute("SELECT COUNT(DISTINCT code) FROM observations WHERE scope='县级' AND metric LIKE ?", (source['metric_prefix'],)).fetchone()[0]
+                pat = source['metric_prefix']
+                op = 'LIKE' if '%' in pat else '='
+                available = conn.execute(
+                    f"SELECT COUNT(DISTINCT code) FROM observations WHERE scope='县级' AND metric {op} ?",
+                    (pat,),
+                ).fetchone()[0]
                 zeros = 0
             items.append({**source, 'available': available, 'zeros': zeros,
                           'coverage': round(available / total * 100, 1) if total else 0})

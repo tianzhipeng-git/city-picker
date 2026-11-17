@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import L from "leaflet"
 import { MapContainer, TileLayer, CircleMarker, Tooltip, useMap } from "react-leaflet"
 import "leaflet/dist/leaflet.css"
-import { MapPin, RotateCcw, ArrowUpRight } from "lucide-react"
+import { MapPin, RotateCcw, ArrowUpRight, AlertTriangle } from "lucide-react"
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { fetchPoints, type MapPoint } from "@/lib/api"
-import { scoreColor } from "@/lib/metrics"
+import { fmtMetric, scoreColor } from "@/lib/metrics"
 
 export interface MapFocusPoint {
   code: string
@@ -18,8 +19,28 @@ export interface MapFocusPoint {
 
 const DEFAULT_CENTER: [number, number] = [35.5, 105]
 const DEFAULT_ZOOM = 4
+const CHINA_BOUNDS: L.LatLngBoundsExpression = [
+  [3, 65],
+  [58, 145],
+]
+const LIST_ONLY_KEYS = new Set(["page", "page_size", "sort", "order"])
 
-function MapFlyController({
+function buildTooltipNode(p: MapPoint): HTMLElement {
+  const wrap = document.createElement("div")
+  wrap.className = "text-xs"
+  const title = document.createElement("div")
+  title.className = "font-semibold"
+  title.textContent = p.name
+  const score = document.createElement("div")
+  score.textContent = `当前偏好匹配分: ${fmtMetric("lying_index", p.lying_index)}`
+  const hint = document.createElement("div")
+  hint.className = "text-muted-foreground"
+  hint.textContent = "点击查看详情"
+  wrap.append(title, score, hint)
+  return wrap
+}
+
+function MapViewportController({
   focusPoint,
   resetSeq,
 }: {
@@ -29,7 +50,14 @@ function MapFlyController({
   const map = useMap()
 
   useEffect(() => {
-    if (!focusPoint) return
+    const container = map.getContainer()
+    const ro = new ResizeObserver(() => map.invalidateSize())
+    ro.observe(container)
+    return () => ro.disconnect()
+  }, [map])
+
+  useEffect(() => {
+    if (!focusPoint || !Number.isFinite(focusPoint.lat) || !Number.isFinite(focusPoint.lng)) return
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
     const frame = requestAnimationFrame(() => {
       map.invalidateSize()
@@ -55,7 +83,57 @@ function MapFlyController({
   return null
 }
 
-export default function MapView({
+function PointsCanvasLayer({
+  points,
+  onSelect,
+}: {
+  points: MapPoint[]
+  onSelect: (code: string) => void
+}) {
+  const map = useMap()
+  const onSelectRef = useRef(onSelect)
+  useEffect(() => {
+    onSelectRef.current = onSelect
+  }, [onSelect])
+
+  useEffect(() => {
+    const group = L.layerGroup()
+    const sharedTooltip = L.tooltip({ direction: "top", offset: [0, -6] })
+
+    for (const p of points) {
+      if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) continue
+      const color = scoreColor(p.lying_index)
+      const marker = L.circleMarker([p.lat, p.lng], {
+        radius: 5,
+        color,
+        fillColor: color,
+        fillOpacity: 0.78,
+        weight: 1,
+      })
+      marker.on("mouseover", () => {
+        sharedTooltip.setContent(buildTooltipNode(p)).setLatLng([p.lat, p.lng]).openOn(map)
+      })
+      marker.on("mouseout", () => {
+        map.closeTooltip(sharedTooltip)
+      })
+      marker.on("click", () => {
+        map.closeTooltip(sharedTooltip)
+        onSelectRef.current(p.code)
+      })
+      group.addLayer(marker)
+    }
+
+    group.addTo(map)
+    return () => {
+      map.closeTooltip(sharedTooltip)
+      group.remove()
+    }
+  }, [map, points])
+
+  return null
+}
+
+export function MapView({
   onSelect,
   params,
   focusPoint,
@@ -66,53 +144,83 @@ export default function MapView({
   focusPoint?: MapFocusPoint | null
   onClearFocus?: () => void
 }) {
-  const [result, setResult] = useState<{ params: typeof params; points: MapPoint[]; error?: string } | null>(
-    null,
-  )
+  const mapQueryKey = useMemo(() => {
+    const entries = Object.entries(params)
+      .filter(([k, v]) => !LIST_ONLY_KEYS.has(k) && v !== undefined && v !== "")
+      .sort(([a], [b]) => a.localeCompare(b))
+    return JSON.stringify(entries)
+  }, [params])
+
+  const mapParams = useMemo<Record<string, string | number>>(() => {
+    const entries: [string, string | number][] = JSON.parse(mapQueryKey)
+    return Object.fromEntries(entries)
+  }, [mapQueryKey])
+
+  const [state, setState] = useState<{
+    key: string
+    points: MapPoint[] | null
+    error?: string
+  }>({ key: "", points: null })
+  const [retry, setRetry] = useState(0)
   const [resetSeq, setResetSeq] = useState(0)
-  const points = result?.params === params ? result.points : null
-  const error = result?.params === params ? result.error : ""
+  const [tileError, setTileError] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
-    fetchPoints(params, controller.signal)
+    fetchPoints(mapParams, controller.signal)
       .then((d) => {
-        if (!controller.signal.aborted) setResult({ params, points: d.points })
+        if (!controller.signal.aborted) {
+          setState({ key: mapQueryKey, points: Array.isArray(d.points) ? d.points : [] })
+        }
       })
       .catch((e) => {
-        if (e.name !== "AbortError") setResult({ params, points: [], error: String(e) })
+        if (e.name !== "AbortError") {
+          setState((prev) => ({ key: mapQueryKey, points: prev.points, error: String(e) }))
+        }
       })
     return () => controller.abort()
-  }, [params])
+  }, [mapParams, mapQueryKey, retry])
 
-  if (error)
+  const refreshing = state.key !== mapQueryKey
+
+  if (state.error && !state.points) {
     return (
       <Alert variant="destructive">
         <AlertTitle>地图数据加载失败</AlertTitle>
-        <AlertDescription>{error}</AlertDescription>
+        <AlertDescription className="flex flex-wrap items-center gap-3">
+          <span>{state.error}</span>
+          <Button variant="outline" size="sm" onClick={() => setRetry((v) => v + 1)}>
+            重新加载
+          </Button>
+        </AlertDescription>
       </Alert>
     )
+  }
 
-  if (!points) return <Skeleton className="h-[70vh] w-full" />
+  if (!state.points) return <Skeleton className="h-[62vh] sm:h-[70vh] min-h-[360px] w-full rounded-lg" />
 
-  const initialCenter: [number, number] = focusPoint ? [focusPoint.lat, focusPoint.lng] : DEFAULT_CENTER
-  const initialZoom = focusPoint ? 9 : DEFAULT_ZOOM
+  const points = state.points
+  const hasFocus = Boolean(focusPoint && Number.isFinite(focusPoint.lat) && Number.isFinite(focusPoint.lng))
+  const initialCenter: [number, number] = hasFocus ? [focusPoint!.lat, focusPoint!.lng] : DEFAULT_CENTER
+  const initialZoom = hasFocus ? 9 : DEFAULT_ZOOM
 
   return (
     <section className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
-          当前偏好与筛选下共 {points.length} 个有坐标的县域 · 分数颜色从红（低）到绿（高）· 灰色为缺失 ·
-          底图需联网
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+          当前偏好与筛选下共 <strong className="text-foreground font-medium tabular-nums">{points.length.toLocaleString()}</strong> 个有坐标的县域
+          {refreshing ? "（更新中…）" : ""} · 分数颜色从红（低）到绿（高）· 灰色为缺失
         </p>
-        {focusPoint && (
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs">
-            <span className="inline-flex items-center gap-1.5 font-medium text-primary">
-              <MapPin size={14} />
-              已定位：{focusPoint.name}（{focusPoint.lat.toFixed(3)}°N, {focusPoint.lng.toFixed(3)}°E）
+        {hasFocus && focusPoint && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs max-w-full">
+            <span className="inline-flex items-center gap-1.5 font-medium text-primary min-w-0 break-words">
+              <MapPin size={14} className="shrink-0" aria-hidden="true" />
+              <span>
+                已定位：{focusPoint.name}（{focusPoint.lat.toFixed(3)}°N, {focusPoint.lng.toFixed(3)}°E）
+              </span>
             </span>
             <Button size="xs" variant="outline" onClick={() => onSelect(focusPoint.code)}>
-              查看详情 <ArrowUpRight data-icon="inline-end" />
+              查看详情 <ArrowUpRight data-icon="inline-end" aria-hidden="true" />
             </Button>
             <Button
               size="xs"
@@ -122,46 +230,46 @@ export default function MapView({
                 onClearFocus?.()
               }}
             >
-              <RotateCcw data-icon="inline-start" />
+              <RotateCcw data-icon="inline-start" aria-hidden="true" />
               重置全国视野
             </Button>
           </div>
         )}
       </div>
 
-      <div className="rounded-lg overflow-hidden border h-[72vh]">
-        <MapContainer center={initialCenter} zoom={initialZoom} className="h-full w-full" scrollWheelZoom>
-          <MapFlyController focusPoint={focusPoint} resetSeq={resetSeq} />
+      {tileError && (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-950"
+        >
+          <AlertTriangle size={14} className="shrink-0 text-amber-700" aria-hidden="true" />
+          <span>在线底图瓦片加载受限，县域圆点坐标、悬停评分与点击查看详情仍可正常使用。</span>
+        </div>
+      )}
+
+      <div className="relative rounded-lg overflow-hidden border h-[62vh] sm:h-[72vh] min-h-[360px] bg-muted/40">
+        <MapContainer
+          preferCanvas
+          center={initialCenter}
+          zoom={initialZoom}
+          minZoom={3}
+          maxZoom={15}
+          maxBounds={CHINA_BOUNDS}
+          maxBoundsViscosity={0.75}
+          className="h-full w-full bg-muted/40"
+          scrollWheelZoom
+        >
+          <MapViewportController focusPoint={focusPoint} resetSeq={resetSeq} />
           <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'
             url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+            eventHandlers={{
+              tileerror: () => setTileError(true),
+              tileload: () => setTileError(false),
+            }}
           />
-          {points.map((p) => {
-            const isFocused = focusPoint?.code === p.code
-            return (
-              <CircleMarker
-                key={p.code}
-                center={[p.lat, p.lng]}
-                radius={isFocused ? 8 : 5}
-                pathOptions={{
-                  color: isFocused ? "#1f2937" : scoreColor(p.lying_index),
-                  fillColor: scoreColor(p.lying_index),
-                  fillOpacity: isFocused ? 0.95 : 0.75,
-                  weight: isFocused ? 2.5 : 1,
-                }}
-                eventHandlers={{ click: () => onSelect(p.code) }}
-              >
-                <Tooltip direction="top" offset={[0, -6]}>
-                  <div className="text-xs">
-                    <div className="font-semibold">{p.name}</div>
-                    <div>当前偏好匹配分: {p.lying_index ?? "—"}</div>
-                    <div className="text-muted-foreground">点击查看详情</div>
-                  </div>
-                </Tooltip>
-              </CircleMarker>
-            )
-          })}
-          {focusPoint && (
+          <PointsCanvasLayer points={points} onSelect={onSelect} />
+          {hasFocus && focusPoint && (
             <>
               <CircleMarker
                 center={[focusPoint.lat, focusPoint.lng]}
@@ -193,7 +301,18 @@ export default function MapView({
             </>
           )}
         </MapContainer>
+
+        {points.length === 0 && !refreshing && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
+            <div className="rounded-xl border bg-popover/95 px-4 py-3 text-center text-xs sm:text-sm shadow-sm">
+              <p className="font-medium text-foreground">当前筛选条件下暂无符合条件的县域</p>
+              <p className="text-muted-foreground mt-1">可返回「探索小城」放宽温度、海拔、距离或生活原型条件</p>
+            </div>
+          </div>
+        )}
       </div>
     </section>
   )
 }
+
+export default MapView

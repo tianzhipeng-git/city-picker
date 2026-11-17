@@ -1,25 +1,42 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { fetchCounties, type ListResponse } from "@/lib/api"
 
 export function useCountySearch(params: Record<string, string | number>, retry: number) {
-  const key = JSON.stringify([params, retry])
+  const paramsJson = JSON.stringify(params)
+  const key = `${paramsJson}:${retry}`
   const [result, setResult] = useState<{ key: string; data?: ListResponse; error?: string }>()
+  const isFirstRun = useRef(true)
+  const prevRetry = useRef(retry)
+
   useEffect(() => {
     const controller = new AbortController()
-    const timer = setTimeout(() => {
-      fetchCounties(params, controller.signal)
+    const immediate = isFirstRun.current || prevRetry.current !== retry
+    isFirstRun.current = false
+    prevRetry.current = retry
+
+    const parsedParams = JSON.parse(paramsJson) as Record<string, string | number>
+    const run = () => {
+      fetchCounties(parsedParams, controller.signal)
         .then((data) => {
           if (!controller.signal.aborted) setResult({ key, data })
         })
-        .catch((error) => {
-          if (!controller.signal.aborted) setResult({ key, error: String(error) })
+        .catch((err: unknown) => {
+          if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) return
+          setResult({ key, error: String(err) })
         })
-    }, 250)
+    }
+
+    if (immediate) {
+      run()
+      return () => controller.abort()
+    }
+    const timer = setTimeout(run, 200)
     return () => {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [params, key])
+  }, [key, paramsJson, retry])
+
   const current = result?.key === key ? result : undefined
   return {
     items: current?.data?.items ?? [],

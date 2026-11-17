@@ -198,24 +198,108 @@ export interface Distribution { n: number; min: number; max: number; mean: numbe
 export interface Observation { metric: string; value: number | null; text_value: string | null; unit: string; source: string; source_url: string; period: string; scope: string; method: string; retrieved_at: string }
 export interface SourceInfo { id: string; title: string; dimension: string; source: string; url: string; scope: string; period: string; note: string; available: number; coverage: number; zeros: number }
 
-export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const resp = await fetch(url, { signal })
-  if (!resp.ok) throw new Error(`请求失败: ${resp.status}`)
-  return resp.json()
+const RAW_API_BASE = (import.meta.env.VITE_API_BASE ?? "").trim().replace(/\/+$/, "")
+const API_BASE = RAW_API_BASE
+  ? RAW_API_BASE.endsWith("/api")
+    ? RAW_API_BASE
+    : `${RAW_API_BASE}/api`
+  : "/api"
+const REQUEST_TIMEOUT_MS = 15_000
+
+export class ApiError extends Error {
+  readonly status?: number
+
+  constructor(message: string, status?: number) {
+    super(message)
+    this.name = "ApiError"
+    this.status = status
+  }
+
+  override toString(): string {
+    return this.message
+  }
 }
 
-export function fetchCounties(params: Record<string, string | number | undefined>, signal?: AbortSignal) {
+function resolveApiUrl(url: string): string {
+  if (/^https?:\/\//i.test(url)) return url
+  if (url === "/api") return API_BASE
+  if (url.startsWith("/api/")) return `${API_BASE}${url.slice(4)}`
+  return `${API_BASE}${url.startsWith("/") ? url : `/${url}`}`
+}
+
+function toQueryString(params: Record<string, string | number | undefined>): string {
   const qs = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== null && v !== "") qs.set(k, String(v))
   }
-  return getJson<ListResponse>(`/api/counties?${qs}`, signal)
+  const str = qs.toString()
+  return str ? `?${str}` : ""
 }
 
-export const fetchDetail = (code: string, signal?: AbortSignal) => getJson<CountyDetail>(`/api/counties/${code}`, signal)
-export const fetchMeta = () => getJson<MetaInfo>("/api/meta")
-export const fetchPoints = (params: Record<string, string | number> = {}, signal?: AbortSignal) =>
-  getJson<{ points: MapPoint[] }>(`/api/counties/points?${new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))}`, signal)
-export const fetchDistributions = () => getJson<Record<string, Distribution>>("/api/stats/distributions")
+export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  if (signal?.aborted) {
+    throw signal.reason instanceof DOMException && signal.reason.name === "AbortError"
+      ? signal.reason
+      : new DOMException("Aborted", "AbortError")
+  }
+
+  const timeoutController = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    timeoutController.abort()
+  }, REQUEST_TIMEOUT_MS)
+  const onCallerAbort = () => timeoutController.abort()
+  signal?.addEventListener("abort", onCallerAbort, { once: true })
+
+  try {
+    const resp = await fetch(resolveApiUrl(url), { signal: timeoutController.signal })
+    if (!resp.ok) {
+      let detail = ""
+      try {
+        const body = (await resp.json()) as { detail?: unknown }
+        if (typeof body?.detail === "string") detail = body.detail
+      } catch {
+        // Ignore non-JSON error bodies
+      }
+      if (resp.status === 404) throw new ApiError(detail || "未找到对应数据", 404)
+      if (resp.status === 400 || resp.status === 422) {
+        throw new ApiError(detail || "筛选条件参数无效，请调整或重置筛选后重试", resp.status)
+      }
+      if (resp.status >= 500) {
+        throw new ApiError(detail || `服务暂时繁忙 (${resp.status})，请稍后重试`, resp.status)
+      }
+      throw new ApiError(detail || `请求失败 (${resp.status})`, resp.status)
+    }
+    return (await resp.json()) as T
+  } catch (err) {
+    if (signal?.aborted) {
+      throw err instanceof DOMException && err.name === "AbortError"
+        ? err
+        : new DOMException("Aborted", "AbortError")
+    }
+    if (timedOut) {
+      throw new ApiError("请求响应超时，请检查网络连接后重试")
+    }
+    if (err instanceof ApiError) throw err
+    throw new ApiError("网络连接失败，请确认服务已启动或检查网络后重试")
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener("abort", onCallerAbort)
+  }
+}
+
+export function fetchCounties(params: Record<string, string | number | undefined>, signal?: AbortSignal) {
+  return getJson<ListResponse>(`/api/counties${toQueryString(params)}`, signal)
+}
+
+export const fetchDetail = (code: string, signal?: AbortSignal) =>
+  getJson<CountyDetail>(`/api/counties/${encodeURIComponent(code)}`, signal)
+export const fetchMeta = (signal?: AbortSignal) => getJson<MetaInfo>("/api/meta", signal)
+export const fetchPoints = (params: Record<string, string | number | undefined> = {}, signal?: AbortSignal) =>
+  getJson<{ points: MapPoint[] }>(`/api/counties/points${toQueryString(params)}`, signal)
+export const fetchDistributions = (signal?: AbortSignal) =>
+  getJson<Record<string, Distribution>>("/api/stats/distributions", signal)
 export const fetchClusters = (signal?: AbortSignal) => getJson<ClustersResponse>("/api/stats/clusters", signal)
-export const fetchSources = () => getJson<{ total: number; items: SourceInfo[] }>("/api/sources")
+export const fetchSources = (signal?: AbortSignal) =>
+  getJson<{ total: number; items: SourceInfo[] }>("/api/sources", signal)

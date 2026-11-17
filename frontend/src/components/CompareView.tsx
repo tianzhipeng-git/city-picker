@@ -30,7 +30,7 @@ const distRow = (label: string, kmKey: keyof CountyItem, nameKey: keyof CountyIt
   render: (it) => {
     const km = it[kmKey] as number | null
     const name = it[nameKey] as string | null
-    return km == null ? "—" : `${km.toFixed(1)}${name ? ` (${name})` : ""}`
+    return km == null || Number.isNaN(km) ? "—" : `${km.toFixed(1)}${name ? ` (${name})` : ""}`
   },
 })
 
@@ -46,7 +46,7 @@ const GROUPS: { title: string; rows: RowDef[] }[] = [
         render: (it, clusters) =>
           it.cluster_name ? (
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2 rounded-full shrink-0" style={{ backgroundColor: clusterColor(it.cluster_id, clusters) }} />
+              <span className="size-2 rounded-full shrink-0" style={{ backgroundColor: clusterColor(it.cluster_id, clusters) }} aria-hidden="true" />
               {it.cluster_name}
             </span>
           ) : (
@@ -125,7 +125,7 @@ const GROUPS: { title: string; rows: RowDef[] }[] = [
         unit: "家",
         better: "high",
         numVal: (it) => it.tertiary_hospitals,
-        render: (it) => (it.tertiary_hospitals === null ? "待核验" : String(it.tertiary_hospitals)),
+        render: (it) => (it.tertiary_hospitals == null ? "待核验(市辖区)" : String(it.tertiary_hospitals)),
       },
       distRow("最近三甲医院", "tertiary_hospital_km", "nearest_tertiary_hospital"),
     ],
@@ -139,9 +139,9 @@ const GROUPS: { title: string; rows: RowDef[] }[] = [
         better: "low",
         numVal: (it) => it.seismic_intensity,
         render: (it) =>
-          it.seismic_intensity == null
+          it.seismic_intensity == null || Number.isNaN(it.seismic_intensity)
             ? "—"
-            : `${it.seismic_intensity}度${it.seismic_pga != null ? ` (${it.seismic_pga.toFixed(2)}g)` : ""}`,
+            : `${it.seismic_intensity}度${it.seismic_pga != null && !Number.isNaN(it.seismic_pga) ? ` (${it.seismic_pga.toFixed(2)}g)` : ""}`,
       },
       { type: "metric", key: "typhoon_count_50y", better: "low" },
       { type: "metric", key: "eq_count_50y", better: "low" },
@@ -176,7 +176,7 @@ function rowHasDifference(items: CountyItem[], row: RowDef, clusters?: ClusterSu
   return new Set(formatted).size > 1
 }
 
-export default function CompareView({
+export function CompareView({
   items,
   open,
   mode = "drawer",
@@ -202,7 +202,7 @@ export default function CompareView({
   onRemove: (it: CountyItem) => void
 }) {
   const [diffOnly, setDiffOnly] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle")
   const isPage = mode === "page"
 
   const renderTable = (maxHeightClass: string) => (
@@ -217,33 +217,45 @@ export default function CompareView({
           <tr>
             <th
               scope="col"
-              className="sticky left-0 z-30 min-w-44 bg-card px-3.5 py-3 text-left font-semibold border-r border-border/60"
+              className="sticky left-0 z-30 w-32 min-w-32 max-w-36 sm:w-auto sm:min-w-44 sm:max-w-none bg-card px-2.5 sm:px-3.5 py-2.5 sm:py-3 text-left font-semibold border-r border-border/60 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.06)]"
             >
-              <div className="flex flex-col gap-1">
-                <span>比较维度</span>
-                <span className="text-[11px] font-normal text-muted-foreground">绿底代表同行相对占优</span>
+              <div className="flex flex-col gap-0.5">
+                <span className="text-xs sm:text-sm">比较维度</span>
+                <span className="text-[10px] sm:text-[11px] font-normal text-muted-foreground leading-tight">
+                  绿底代表同行相对占优
+                </span>
               </div>
             </th>
             {items.map((it) => (
-              <th key={it.code} scope="col" className="min-w-44 px-3.5 py-3 text-left align-top bg-card">
+              <th
+                key={it.code}
+                scope="col"
+                className="min-w-36 sm:min-w-44 px-2.5 sm:px-3.5 py-2.5 sm:py-3 text-left align-top bg-card"
+              >
                 <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-start justify-between gap-1.5">
                     {onSelect ? (
                       <button
                         type="button"
-                        className="text-left font-semibold text-base hover:text-primary underline-offset-4 hover:underline"
+                        className="text-left font-semibold text-sm sm:text-base hover:text-primary underline-offset-4 hover:underline break-words"
                         onClick={() => onSelect(it.code)}
                       >
                         {it.name}
                       </button>
                     ) : (
-                      <strong className="text-base">{it.name}</strong>
+                      <strong className="text-sm sm:text-base break-words">{it.name}</strong>
                     )}
-                    <Button size="xs" variant="ghost" className="text-muted-foreground" onClick={() => onRemove(it)}>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      aria-label={`从对比中移除 ${it.name}`}
+                      className="text-muted-foreground shrink-0 px-1.5"
+                      onClick={() => onRemove(it)}
+                    >
                       移除
                     </Button>
                   </div>
-                  <span className="text-xs font-normal text-muted-foreground">
+                  <span className="text-[11px] sm:text-xs font-normal text-muted-foreground break-words">
                     {it.province_name} · {it.city_name}
                   </span>
                 </div>
@@ -261,9 +273,9 @@ export default function CompareView({
                   <th
                     colSpan={items.length + 1}
                     scope="colgroup"
-                    className="px-3.5 py-2 text-left text-xs font-semibold text-foreground border-y border-border/70"
+                    className="px-2.5 sm:px-3.5 py-2 text-left text-xs font-semibold text-foreground border-y border-border/70"
                   >
-                    {grp.title}
+                    <span className="sticky left-2.5 sm:left-3.5">{grp.title}</span>
                   </th>
                 </tr>
                 {visibleRows.map((row) => {
@@ -274,10 +286,10 @@ export default function CompareView({
                     <tr key={label} className="hover:bg-muted/30 transition-colors">
                       <th
                         scope="row"
-                        className="sticky left-0 z-10 bg-card px-3.5 py-2.5 text-left font-normal text-xs sm:text-sm border-b border-r border-border/50 whitespace-nowrap"
+                        className="sticky left-0 z-10 w-32 min-w-32 max-w-36 sm:w-auto sm:min-w-44 sm:max-w-none bg-card px-2.5 sm:px-3.5 py-2 sm:py-2.5 text-left font-normal text-xs sm:text-sm leading-snug border-b border-r border-border/50 whitespace-normal sm:whitespace-nowrap shadow-[2px_0_5px_-2px_rgba(0,0,0,0.06)]"
                       >
                         {label}
-                        {unit && <span className="text-muted-foreground text-xs ml-1">{unit}</span>}
+                        {unit && <span className="text-muted-foreground text-[11px] sm:text-xs ml-1">{unit}</span>}
                       </th>
                       {items.map((it) => {
                         const raw =
@@ -288,7 +300,7 @@ export default function CompareView({
                         return (
                           <td
                             key={it.code}
-                            className={`px-3.5 py-2.5 border-b border-border/50 tabular-nums text-xs sm:text-sm ${
+                            className={`px-2.5 sm:px-3.5 py-2 sm:py-2.5 border-b border-border/50 tabular-nums text-xs sm:text-sm break-words ${
                               isBest ? "bg-primary/8 font-semibold" : row.type === "metric" ? "font-medium" : ""
                             }`}
                             style={row.type === "metric" && row.colorScore ? { color: scoreColor(raw) } : undefined}
@@ -315,7 +327,7 @@ export default function CompareView({
         <div className="flex items-center justify-between gap-3 flex-wrap border-b pb-3.5">
           <div className="flex items-center gap-2.5 flex-wrap">
             <Button variant="outline" size="sm" onClick={onClose}>
-              <ArrowLeft data-icon="inline-start" />
+              <ArrowLeft data-icon="inline-start" aria-hidden="true" />
               返回探索列表
             </Button>
             <div>
@@ -327,6 +339,7 @@ export default function CompareView({
             <Button
               size="sm"
               variant={diffOnly ? "secondary" : "outline"}
+              aria-pressed={diffOnly}
               onClick={() => setDiffOnly((v) => !v)}
             >
               {diffOnly ? "✓ 仅看差异项" : "仅看差异项"}
@@ -337,19 +350,19 @@ export default function CompareView({
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(location.href)
-                  setCopied(true)
-                  setTimeout(() => setCopied(false), 2000)
+                  setCopyState("copied")
                 } catch {
-                  // ignore
+                  setCopyState("error")
                 }
+                setTimeout(() => setCopyState("idle"), 2200)
               }}
             >
-              <Share2 data-icon="inline-start" />
-              {copied ? "已复制对比链接" : "分享对比页面"}
+              <Share2 data-icon="inline-start" aria-hidden="true" />
+              {copyState === "copied" ? "已复制对比链接" : copyState === "error" ? "请复制地址栏链接" : "分享对比页面"}
             </Button>
             {onExitFullPage && (
               <Button size="sm" variant="ghost" onClick={onExitFullPage}>
-                <Minimize2 data-icon="inline-start" />
+                <Minimize2 data-icon="inline-start" aria-hidden="true" />
                 收起为侧栏
               </Button>
             )}
@@ -368,15 +381,15 @@ export default function CompareView({
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
               {items.map((it) => (
-                <div key={it.code} className="rounded-xl border bg-card p-4 flex flex-col gap-2.5">
+                <div key={it.code} className="rounded-xl border bg-card p-4 flex flex-col gap-2.5 min-w-0">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <span className="text-xs text-muted-foreground">
+                    <div className="min-w-0">
+                      <span className="text-xs text-muted-foreground block truncate">
                         {it.province_name} · {it.city_name} · {it.type}
                       </span>
-                      <h2 className="text-lg font-semibold font-serif mt-0.5">
+                      <h2 className="text-lg font-semibold font-serif mt-0.5 break-words">
                         {onSelect ? (
-                          <button type="button" className="hover:text-primary hover:underline" onClick={() => onSelect(it.code)}>
+                          <button type="button" className="text-left hover:text-primary hover:underline" onClick={() => onSelect(it.code)}>
                             {it.name}
                           </button>
                         ) : (
@@ -384,7 +397,7 @@ export default function CompareView({
                         )}
                       </h2>
                     </div>
-                    <div className="text-right">
+                    <div className="text-right shrink-0">
                       <strong className="text-2xl font-bold tabular-nums" style={{ color: scoreColor(it.weighted_index) }}>
                         {fmtMetric("weighted_index", it.weighted_index)}
                       </strong>
@@ -393,14 +406,14 @@ export default function CompareView({
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {it.cluster_name && (
-                      <Badge variant="outline" className="gap-1.5 font-normal text-[11px]">
-                        <span className="size-2 rounded-full shrink-0" style={{ backgroundColor: clusterColor(it.cluster_id, clusters) }} />
-                        {it.cluster_name}
+                      <Badge variant="outline" className="gap-1.5 font-normal text-[11px] max-w-full">
+                        <span className="size-2 rounded-full shrink-0" style={{ backgroundColor: clusterColor(it.cluster_id, clusters) }} aria-hidden="true" />
+                        <span className="truncate">{it.cluster_name}</span>
                       </Badge>
                     )}
                     {it.is_pareto === 1 && (
                       <Badge variant="secondary" className="gap-1 bg-amber-500/15 text-amber-900 border-amber-500/30 text-[11px]">
-                        <Sparkles size={10} />帕累托
+                        <Sparkles size={10} aria-hidden="true" />帕累托
                       </Badge>
                     )}
                     {it.cost_tier && <Badge variant="outline" className="text-[11px]">{it.cost_tier}</Badge>}
@@ -418,12 +431,18 @@ export default function CompareView({
                           variant="ghost"
                           onClick={() => onLocateMap({ code: it.code, name: it.name, lat: it.lat!, lng: it.lng! })}
                         >
-                          <MapPin data-icon="inline-start" />
+                          <MapPin data-icon="inline-start" aria-hidden="true" />
                           地图
                         </Button>
                       )}
                     </div>
-                    <Button size="xs" variant="ghost" className="text-muted-foreground" onClick={() => onRemove(it)}>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      aria-label={`从对比中移除 ${it.name}`}
+                      className="text-muted-foreground"
+                      onClick={() => onRemove(it)}
+                    >
                       移除
                     </Button>
                   </div>
@@ -431,14 +450,14 @@ export default function CompareView({
               ))}
             </div>
 
-            <section className="rounded-xl border bg-card p-4 flex flex-col gap-3.5">
+            <section className="rounded-xl border bg-card p-3.5 sm:p-4 flex flex-col gap-3.5">
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <h2 className="text-sm font-semibold">六维正交能力直观对比</h2>
                 <span className="text-xs text-muted-foreground">长条越长代表该维度客观评分越高（0–100）</span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 sm:gap-4">
                 {SIX_DIMENSIONS.map((dim) => (
-                  <div key={dim.scoreKey} className="rounded-lg bg-muted/35 p-3 flex flex-col gap-2">
+                  <div key={dim.scoreKey} className="rounded-lg bg-muted/35 p-3 flex flex-col gap-2 min-w-0">
                     <span className="text-xs font-semibold">{dim.label}</span>
                     {items.map((it) => {
                       const val =
@@ -446,7 +465,7 @@ export default function CompareView({
                           ? climateScoreByMode(it, climateMode)
                           : (it[dim.scoreKey] as number | null)
                       return (
-                        <div key={it.code} className="flex items-center gap-2 text-xs">
+                        <div key={it.code} className="flex items-center gap-2 text-xs min-w-0">
                           <span className="w-20 truncate text-muted-foreground shrink-0">{it.name}</span>
                           <div className="flex-1 h-2 rounded-full bg-background overflow-hidden">
                             <div
@@ -454,7 +473,7 @@ export default function CompareView({
                               style={{ width: `${Math.max(0, Math.min(100, val ?? 0))}%`, background: scoreColor(val) }}
                             />
                           </div>
-                          <span className="w-8 text-right font-medium tabular-nums">{fmtMetric(dim.scoreKey, val)}</span>
+                          <span className="w-8 text-right font-medium tabular-nums shrink-0">{fmtMetric(dim.scoreKey, val)}</span>
                         </div>
                       )
                     })}
@@ -480,20 +499,21 @@ export default function CompareView({
         showCloseButton={false}
         className="w-full sm:max-w-[94vw] lg:max-w-[1080px] xl:max-w-[1160px] overflow-y-auto p-0 gap-0"
       >
-        <div className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b bg-popover/95 backdrop-blur px-6 py-3">
-          <span className="text-xs text-muted-foreground">候选城市对比（{items.length}/4）</span>
-          <div className="flex items-center gap-1.5">
+        <div className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b bg-popover/95 backdrop-blur px-4 sm:px-6 py-2.5 sm:py-3">
+          <span className="text-xs text-muted-foreground truncate min-w-0">候选城市对比（{items.length}/4）</span>
+          <div className="flex items-center gap-1.5 shrink-0">
             <Button
               size="xs"
               variant={diffOnly ? "secondary" : "outline"}
+              aria-pressed={diffOnly}
               onClick={() => setDiffOnly((v) => !v)}
             >
-              {diffOnly ? "✓ 仅看差异项" : "仅看差异项"}
+              {diffOnly ? "✓ 差异项" : "仅差异项"}
             </Button>
             {onOpenFullPage && (
               <Button size="xs" variant="outline" onClick={onOpenFullPage}>
-                <Maximize2 data-icon="inline-start" />
-                全屏页面对比
+                <Maximize2 data-icon="inline-start" aria-hidden="true" />
+                全屏<span className="hidden sm:inline">页面对比</span>
               </Button>
             )}
             <Button size="icon-xs" variant="ghost" onClick={onClose} aria-label="关闭对比">
@@ -502,7 +522,7 @@ export default function CompareView({
           </div>
         </div>
 
-        <div className="p-6 flex flex-col gap-4">
+        <div className="p-4 sm:p-6 flex flex-col gap-4">
           <SheetHeader className="p-0">
             <SheetTitle>把理想生活，放在一起比较</SheetTitle>
             <SheetDescription>
@@ -524,3 +544,5 @@ export default function CompareView({
     </Sheet>
   )
 }
+
+export default CompareView

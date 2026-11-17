@@ -25,7 +25,7 @@ const FILTER_GROUPS: { id: RangeFilterDef["group"]; title: string; defaultOpen?:
   { id: "hazard", title: "灾害设防与更多气象" },
 ]
 
-export default function FilterPanel({
+export function FilterPanel({
   meta,
   filters,
   onChange,
@@ -38,10 +38,15 @@ export default function FilterPanel({
   const weightSum = Object.values(filters.weights).reduce((a, b) => a + b, 0) || 1
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex items-center justify-between">
+    <div className="flex flex-col gap-5 min-w-0">
+      <div className="flex items-center justify-between gap-2">
         <h2 className="font-semibold">你的理想生活</h2>
-        <Button variant="ghost" size="sm" onClick={() => onChange(emptyFilters())}>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label="重置全部筛选与偏好权重"
+          onClick={() => onChange(emptyFilters())}
+        >
           重置
         </Button>
       </div>
@@ -60,7 +65,7 @@ export default function FilterPanel({
           <Field key={key}>
             <FieldLabel htmlFor={key}>{key === "province" ? "省份" : "县域类型"}</FieldLabel>
             <Select value={filters[key] || "all"} onValueChange={(v) => set({ [key]: v === "all" ? "" : v })}>
-              <SelectTrigger id={key} className="w-full">
+              <SelectTrigger id={key} className="w-full min-w-0 [&_[data-slot=select-value]]:truncate">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -83,7 +88,7 @@ export default function FilterPanel({
             value={filters.cluster_id === null ? "all" : String(filters.cluster_id)}
             onValueChange={(v) => set({ cluster_id: v === "all" ? null : Number(v) })}
           >
-            <SelectTrigger id="cluster-select" className="w-full">
+            <SelectTrigger id="cluster-select" className="w-full min-w-0 [&_[data-slot=select-value]]:truncate">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -91,10 +96,14 @@ export default function FilterPanel({
                 <SelectItem value="all">全部生活原型（7类）</SelectItem>
                 {meta?.clusters?.map((c) => (
                   <SelectItem key={c.cluster_id} value={String(c.cluster_id)}>
-                    <span className="inline-flex items-center gap-2">
-                      <span className="size-2.5 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
-                      <span>{c.cluster_name}</span>
-                      <span className="text-xs text-muted-foreground">({c.county_count})</span>
+                    <span className="inline-flex items-center gap-2 min-w-0">
+                      <span
+                        className="size-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: c.color }}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{c.cluster_name}</span>
+                      <span className="text-xs text-muted-foreground shrink-0">({c.county_count})</span>
                     </span>
                   </SelectItem>
                 ))}
@@ -107,18 +116,18 @@ export default function FilterPanel({
           type="button"
           aria-pressed={filters.pareto_only}
           onClick={() => set({ pareto_only: !filters.pareto_only })}
-          className={`rounded-xl border p-3 text-left transition-colors ${
+          className={`w-full rounded-xl border p-3 text-left transition-colors ${
             filters.pareto_only
               ? "border-primary bg-secondary/70"
               : "border-border bg-muted/30 hover:bg-muted/60"
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-sm font-medium">
-              <Sparkles size={14} className="text-primary" />
-              仅看帕累托前沿县
+            <span className="inline-flex items-center gap-1.5 text-sm font-medium min-w-0">
+              <Sparkles size={14} className="text-primary shrink-0" aria-hidden="true" />
+              <span className="truncate">仅看帕累托前沿县</span>
             </span>
-            <Badge variant={filters.pareto_only ? "default" : "secondary"}>
+            <Badge variant={filters.pareto_only ? "default" : "secondary"} className="shrink-0">
               {meta?.pareto_count != null ? `${meta.pareto_count} 县` : "前沿"}
             </Badge>
           </div>
@@ -131,25 +140,30 @@ export default function FilterPanel({
       <Separator />
 
       <details open>
-        <summary className="cursor-pointer font-semibold mb-3 flex items-center justify-between">
+        <summary className="cursor-pointer font-semibold mb-3 flex items-center justify-between gap-2">
           <span>六维偏好与季节口径</span>
           {filters.persona === "custom" && <Badge variant="outline">自定义</Badge>}
         </summary>
         <FieldGroup>
           <Field>
-            <FieldLabel>气候体感子模式</FieldLabel>
+            <FieldLabel id="climate-mode-label">气候体感子模式</FieldLabel>
             <ToggleGroup
               type="single"
+              aria-labelledby="climate-mode-label"
               value={filters.climate_mode}
               onValueChange={(v) => {
                 if (!v) return
                 const nextMode = v as ClimateMode
                 set({ climate_mode: nextMode, persona: detectPersona(filters.weights, nextMode) })
               }}
-              className="grid grid-cols-3 gap-1.5 w-full"
+              className="grid grid-cols-3 gap-1 w-full"
             >
               {CLIMATE_MODES.map((m) => (
-                <ToggleGroupItem key={m.value} value={m.value} className="text-xs px-1.5 h-8 border">
+                <ToggleGroupItem
+                  key={m.value}
+                  value={m.value}
+                  className="text-[11px] sm:text-xs px-1 h-8 border min-w-0 truncate"
+                >
                   {m.label}
                 </ToggleGroupItem>
               ))}
@@ -160,9 +174,9 @@ export default function FilterPanel({
             const k = d.weightKey
             return (
               <Field key={k}>
-                <FieldLabel htmlFor={k} className="justify-between">
-                  {d.label}
-                  <span className="tabular-nums">{Math.round((filters.weights[k] / weightSum) * 100)}%</span>
+                <FieldLabel htmlFor={k} className="justify-between gap-2">
+                  <span className="truncate">{d.label}</span>
+                  <span className="tabular-nums shrink-0">{Math.round((filters.weights[k] / weightSum) * 100)}%</span>
                 </FieldLabel>
                 <Slider
                   id={k}
@@ -194,7 +208,7 @@ export default function FilterPanel({
         const activeCount = defs.filter((d) => filters.ranges[d.metric] !== undefined).length
         return (
           <details key={grp.id} open={grp.defaultOpen}>
-            <summary className="cursor-pointer font-semibold mb-4 flex items-center justify-between">
+            <summary className="cursor-pointer font-semibold mb-4 flex items-center justify-between gap-2">
               <span>{grp.title}</span>
               {activeCount > 0 && <Badge variant="secondary">{activeCount}</Badge>}
             </summary>
@@ -214,9 +228,11 @@ export default function FilterPanel({
     const fallback = def.bound === "max" ? def.max : def.min
     return (
       <Field key={def.metric}>
-        <FieldLabel htmlFor={def.metric} className="justify-between">
-          {def.label}
-          <span>{value === undefined ? "不限" : `${value.toLocaleString("zh-CN")}${def.unit}`}</span>
+        <FieldLabel htmlFor={def.metric} className="justify-between gap-2">
+          <span className="truncate">{def.label}</span>
+          <span className="tabular-nums shrink-0">
+            {value === undefined ? "不限" : `${value.toLocaleString("zh-CN")}${def.unit}`}
+          </span>
         </FieldLabel>
         <Slider
           id={def.metric}
@@ -237,3 +253,5 @@ export default function FilterPanel({
     )
   }
 }
+
+export default FilterPanel
