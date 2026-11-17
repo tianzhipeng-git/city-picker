@@ -1,4 +1,5 @@
-// 指标元数据: 中文名/单位/格式化/排序与范围筛选定义
+// 指标元数据: 中文名/单位/格式化/六维评分配置与范围筛选定义
+import type { ClimateMode } from "@/lib/filters"
 
 export interface MetricMeta {
   key: string
@@ -16,14 +17,56 @@ const num =
 
 const wan = (v: number | null) => (v == null || Number.isNaN(v) ? "—" : `${(v / 10000).toFixed(1)}万`)
 
+export const SIX_DIMENSIONS = [
+  { weightKey: "w_climate", scoreKey: "score_climate", label: "气候与呼吸体感", short: "气候" },
+  { weightKey: "w_medical", scoreKey: "score_medical", label: "医疗安全感", short: "医疗" },
+  { weightKey: "w_transport", scoreKey: "score_transport", label: "交通连接度", short: "交通" },
+  { weightKey: "w_cost", scoreKey: "score_cost", label: "居住性价比", short: "成本" },
+  { weightKey: "w_livability", scoreKey: "score_livability", label: "生活与风物丰盈度", short: "风物" },
+  { weightKey: "w_safety", scoreKey: "score_safety", label: "灾害低暴露度", short: "安全" },
+] as const
+
+export const FALLBACK_CLUSTER_COLORS = [
+  "#0284c7",
+  "#ea580c",
+  "#16a34a",
+  "#4f46e5",
+  "#0891b2",
+  "#b45309",
+  "#24644f",
+]
+
+export function clusterColor(
+  clusterId: number | null | undefined,
+  clusters?: { cluster_id: number; color: string }[],
+): string {
+  if (clusterId == null) return "#6f7d74"
+  const matched = clusters?.find((c) => c.cluster_id === clusterId)?.color
+  return matched || FALLBACK_CLUSTER_COLORS[clusterId % FALLBACK_CLUSTER_COLORS.length] || "#24644f"
+}
+
+export function climateScoreByMode(
+  item: { score_climate: number | null; score_climate_winter?: number | null; score_climate_summer?: number | null },
+  mode: ClimateMode = "all",
+): number | null {
+  if (mode === "winter") return item.score_climate_winter ?? item.score_climate
+  if (mode === "summer") return item.score_climate_summer ?? item.score_climate
+  return item.score_climate
+}
+
 export const METRICS: Record<string, MetricMeta> = {
-  // 偏好匹配评分
-  lying_index: { key: "lying_index", label: "偏好匹配分", unit: "分", fmt: num(1) },
-  weighted_index: { key: "weighted_index", label: "偏好匹配分(自定义)", unit: "分", fmt: num(1) },
-  score_winter: { key: "score_winter", label: "冬季温暖度", unit: "分", fmt: num(1) },
-  score_summer: { key: "score_summer", label: "夏季凉爽度", unit: "分", fmt: num(1) },
-  score_comfort: { key: "score_comfort", label: "全年舒适度", unit: "分", fmt: num(1) },
-  score_scale: { key: "score_scale", label: "规模适宜度", unit: "分", fmt: num(1) },
+  // 六维正交评分与偏好指数
+  lying_index: { key: "lying_index", label: "康养基准综合分", unit: "分", fmt: num(1) },
+  weighted_index: { key: "weighted_index", label: "当前偏好匹配分", unit: "分", fmt: num(1) },
+  score_climate: { key: "score_climate", label: "气候体感(全年均衡)", unit: "分", fmt: num(1) },
+  score_climate_winter: { key: "score_climate_winter", label: "气候体感(冬季避寒)", unit: "分", fmt: num(1) },
+  score_climate_summer: { key: "score_climate_summer", label: "气候体感(夏季避暑)", unit: "分", fmt: num(1) },
+  score_medical: { key: "score_medical", label: "医疗安全感", unit: "分", fmt: num(1) },
+  score_transport: { key: "score_transport", label: "交通连接度", unit: "分", fmt: num(1) },
+  score_cost: { key: "score_cost", label: "居住性价比", unit: "分", fmt: num(1) },
+  score_livability: { key: "score_livability", label: "生活与风物丰盈度", unit: "分", fmt: num(1) },
+  score_safety: { key: "score_safety", label: "灾害低暴露度", unit: "分", fmt: num(1) },
+  osm_completeness: { key: "osm_completeness", label: "商业地图完备度", unit: "", fmt: num(2) },
 
   // 地理地形
   elevation_m: { key: "elevation_m", label: "县城驻地海拔", unit: "m", fmt: num(0) },
@@ -116,6 +159,12 @@ export function fmtMetric(key: string, v: number | null | undefined): string {
 
 export const SORT_OPTIONS = [
   { value: "lying_index", label: "偏好匹配分" },
+  { value: "score_climate", label: "气候体感评分" },
+  { value: "score_medical", label: "医疗安全感评分" },
+  { value: "score_transport", label: "交通连接度评分" },
+  { value: "score_cost", label: "居住性价比评分" },
+  { value: "score_livability", label: "风物丰盈度评分" },
+  { value: "score_safety", label: "灾害低暴露评分" },
   { value: "elevation_m", label: "县城驻地海拔" },
   { value: "pm25_chap", label: "年均PM2.5(CHAP 1km)" },
   { value: "muggy_days", label: "湿热桑拿天数" },
@@ -130,18 +179,10 @@ export const SORT_OPTIONS = [
   { value: "temp_jan", label: "1月均温(冬季温暖)" },
   { value: "temp_jul", label: "7月均温(夏季凉爽)" },
   { value: "comfort_days", label: "舒适天数" },
-  { value: "sunshine_hours", label: "日照时数" },
-  { value: "precip_annual", label: "年降水量" },
   { value: "pop_census7", label: "七普常住人口" },
-  { value: "population", label: "人口(综合)" },
   { value: "gdp_county", label: "县域GDP" },
-  { value: "gdp_pc_city", label: "人均GDP(地级市口径)" },
-  { value: "chain_stores", label: "连锁门店数(OSM)" },
-  { value: "hospitals", label: "医院收录数(OSM)" },
-  { value: "nearest_airport_km", label: "最近机场距离(旧口径)" },
 ]
 
-// 范围筛选控件定义: param 前缀与后端 {metric}_min/_max 对齐
 export interface RangeFilterDef {
   metric: string
   label: string
@@ -155,232 +196,31 @@ export interface RangeFilterDef {
 }
 
 export const RANGE_FILTERS: RangeFilterDef[] = [
-  {
-    metric: "temp_jan",
-    label: "1月均温 ≥",
-    min: -30,
-    max: 25,
-    step: 1,
-    unit: "°C",
-    bound: "min",
-    hint: "冬天怕冷就往右拉",
-    group: "climate",
-  },
-  {
-    metric: "temp_jul",
-    label: "7月均温 ≤",
-    min: 15,
-    max: 35,
-    step: 1,
-    unit: "°C",
-    bound: "max",
-    hint: "夏天怕热就往左拉",
-    group: "climate",
-  },
-  {
-    metric: "comfort_days",
-    label: "舒适天数 ≥",
-    min: 0,
-    max: 330,
-    step: 10,
-    unit: "天",
-    bound: "min",
-    hint: "日均温 15–26°C 的天数",
-    group: "climate",
-  },
-  {
-    metric: "elevation_m",
-    label: "驻地海拔 ≤",
-    min: 0,
-    max: 4500,
-    step: 100,
-    unit: "m",
-    bound: "max",
-    hint: "≥2500m进入高原缺氧关注线，心肺敏感建议≤2000m",
-    group: "climate",
-  },
-  {
-    metric: "pm25_chap",
-    label: "年均PM2.5 ≤",
-    min: 10,
-    max: 80,
-    step: 5,
-    unit: "μg/m³",
-    bound: "max",
-    hint: "CHAP 1km卫星融合 · 国标二级≤35，一级优≤15",
-    group: "climate",
-  },
-  {
-    metric: "muggy_days",
-    label: "湿热桑拿天 ≤",
-    min: 0,
-    max: 200,
-    step: 10,
-    unit: "天",
-    bound: "max",
-    hint: "日均≥26°C且湿度≥75%，怕闷热往左拉",
-    group: "climate",
-  },
-  {
-    metric: "damp_cold_days",
-    label: "冬季湿冷天 ≤",
-    min: 0,
-    max: 80,
-    step: 5,
-    unit: "天",
-    bound: "max",
-    hint: "0~8°C且湿度≥75%，怕南方阴冷往左拉",
-    group: "climate",
-  },
-  {
-    metric: "hsr_distance_km",
-    label: "高铁站距离 ≤",
-    min: 0,
-    max: 200,
-    step: 10,
-    unit: "km",
-    bound: "max",
-    hint: "12306在营G/D/C停靠站球面直线距离",
-    group: "access",
-  },
-  {
-    metric: "tertiary_hospital_km",
-    label: "三甲医院距离 ≤",
-    min: 0,
-    max: 300,
-    step: 10,
-    unit: "km",
-    bound: "max",
-    hint: "经空间核验三甲医院球面直线距离",
-    group: "access",
-  },
-  {
-    metric: "airport_distance_km",
-    label: "航班机场距离 ≤",
-    min: 0,
-    max: 500,
-    step: 25,
-    unit: "km",
-    bound: "max",
-    hint: "OurAirports · 直线距离非驾车时间",
-    group: "access",
-  },
-  {
-    metric: "housing_price_county",
-    label: "县域二手房均价 ≤",
-    min: 2000,
-    max: 50000,
-    step: 1000,
-    unit: "元/㎡",
-    bound: "max",
-    hint: "县区原生口径(启用后无样本冷门县会被排除)",
-    group: "socio",
-  },
-  {
-    metric: "population",
-    label: "人口规模 ≥",
-    min: 0,
-    max: 300,
-    step: 5,
-    unit: "万人",
-    bound: "min",
-    hint: "过滤掉太小的县城",
-    group: "socio",
-  },
-  {
-    metric: "gdp_pc_city",
-    label: "属地市人均GDP ≥",
-    min: 0,
-    max: 20,
-    step: 1,
-    unit: "万元",
-    bound: "min",
-    hint: "属地级市口径(2024)",
-    group: "socio",
-  },
-  {
-    metric: "chain_stores",
-    label: "连锁门店 ≥",
-    min: 0,
-    max: 200,
-    step: 5,
-    unit: "家",
-    bound: "min",
-    hint: "蜜雪/瑞幸/KFC 等 OSM 口径",
-    group: "socio",
-  },
-  {
-    metric: "hospitals",
-    label: "医院收录数 ≥",
-    min: 0,
-    max: 100,
-    step: 5,
-    unit: "家",
-    bound: "min",
-    hint: "OSM 口径",
-    group: "socio",
-  },
-  {
-    metric: "typhoon_count_50y",
-    label: "50年台风次数 ≤",
-    min: 0,
-    max: 60,
-    step: 5,
-    unit: "次",
-    bound: "max",
-    hint: "1975–2024 · 100km内热带风暴级及以上",
-    group: "hazard",
-  },
-  {
-    metric: "seismic_intensity",
-    label: "抗震设防烈度 ≤",
-    min: 6,
-    max: 9,
-    step: 1,
-    unit: "度",
-    bound: "max",
-    hint: "GB 18306/50011国标 · 6度最低，9度最高",
-    group: "hazard",
-  },
-  {
-    metric: "eq_count_50y",
-    label: "邻近地震次数 ≤",
-    min: 0,
-    max: 1000,
-    step: 10,
-    unit: "次",
-    bound: "max",
-    hint: "1975–2024 · 100km · M≥4.5，非风险预测",
-    group: "hazard",
-  },
-  {
-    metric: "sunshine_hours",
-    label: "日照时数 ≥",
-    min: 0,
-    max: 3400,
-    step: 100,
-    unit: "小时",
-    bound: "min",
-    hint: "",
-    group: "hazard",
-  },
-  {
-    metric: "precip_annual",
-    label: "年降水量 ≥",
-    min: 0,
-    max: 2500,
-    step: 100,
-    unit: "mm",
-    bound: "min",
-    hint: "",
-    group: "hazard",
-  },
+  { metric: "temp_jan", label: "1月均温 ≥", min: -30, max: 25, step: 1, unit: "°C", bound: "min", hint: "冬天怕冷就往右拉", group: "climate" },
+  { metric: "temp_jul", label: "7月均温 ≤", min: 15, max: 35, step: 1, unit: "°C", bound: "max", hint: "夏天怕热就往左拉", group: "climate" },
+  { metric: "comfort_days", label: "舒适天数 ≥", min: 0, max: 330, step: 10, unit: "天", bound: "min", hint: "日均温 15–26°C 的天数", group: "climate" },
+  { metric: "elevation_m", label: "驻地海拔 ≤", min: 0, max: 4500, step: 100, unit: "m", bound: "max", hint: "≥2500m进入高原缺氧关注线，心肺敏感建议≤2000m", group: "climate" },
+  { metric: "pm25_chap", label: "年均PM2.5 ≤", min: 10, max: 80, step: 5, unit: "μg/m³", bound: "max", hint: "CHAP 1km卫星融合 · 国标二级≤35，一级优≤15", group: "climate" },
+  { metric: "muggy_days", label: "湿热桑拿天 ≤", min: 0, max: 200, step: 10, unit: "天", bound: "max", hint: "日均≥26°C且湿度≥75%，怕闷热往左拉", group: "climate" },
+  { metric: "damp_cold_days", label: "冬季湿冷天 ≤", min: 0, max: 80, step: 5, unit: "天", bound: "max", hint: "0~8°C且湿度≥75%，怕南方阴冷往左拉", group: "climate" },
+  { metric: "hsr_distance_km", label: "高铁站距离 ≤", min: 0, max: 200, step: 10, unit: "km", bound: "max", hint: "12306在营G/D/C停靠站球面直线距离", group: "access" },
+  { metric: "tertiary_hospital_km", label: "三甲医院距离 ≤", min: 0, max: 300, step: 10, unit: "km", bound: "max", hint: "经空间核验三甲医院球面直线距离", group: "access" },
+  { metric: "airport_distance_km", label: "航班机场距离 ≤", min: 0, max: 500, step: 25, unit: "km", bound: "max", hint: "OurAirports · 直线距离非驾车时间", group: "access" },
+  { metric: "housing_price_county", label: "县域二手房均价 ≤", min: 2000, max: 50000, step: 1000, unit: "元/㎡", bound: "max", hint: "县区原生口径(启用后无样本冷门县会被排除)", group: "socio" },
+  { metric: "population", label: "人口规模 ≥", min: 0, max: 300, step: 5, unit: "万人", bound: "min", hint: "过滤掉太小的县城", group: "socio" },
+  { metric: "gdp_pc_city", label: "属地市人均GDP ≥", min: 0, max: 20, step: 1, unit: "万元", bound: "min", hint: "属地级市口径(2024)", group: "socio" },
+  { metric: "chain_stores", label: "连锁门店 ≥", min: 0, max: 200, step: 5, unit: "家", bound: "min", hint: "蜜雪/瑞幸/KFC 等 OSM 口径", group: "socio" },
+  { metric: "hospitals", label: "医院收录数 ≥", min: 0, max: 100, step: 5, unit: "家", bound: "min", hint: "OSM 口径", group: "socio" },
+  { metric: "typhoon_count_50y", label: "50年台风次数 ≤", min: 0, max: 60, step: 5, unit: "次", bound: "max", hint: "1975–2024 · 100km内热带风暴级及以上", group: "hazard" },
+  { metric: "seismic_intensity", label: "抗震设防烈度 ≤", min: 6, max: 9, step: 1, unit: "度", bound: "max", hint: "GB 18306/50011国标 · 6度最低，9度最高", group: "hazard" },
+  { metric: "eq_count_50y", label: "邻近地震次数 ≤", min: 0, max: 1000, step: 10, unit: "次", bound: "max", hint: "1975–2024 · 100km · M≥4.5，非风险预测", group: "hazard" },
+  { metric: "sunshine_hours", label: "日照时数 ≥", min: 0, max: 3400, step: 100, unit: "小时", bound: "min", hint: "", group: "hazard" },
+  { metric: "precip_annual", label: "年降水量 ≥", min: 0, max: 2500, step: 100, unit: "mm", bound: "min", hint: "", group: "hazard" },
 ]
 
-// 偏好匹配分 → 颜色(绿高红低)
-export function scoreColor(score: number | null): string {
-  if (score === null) return "#9ca3af"
+export function scoreColor(score: number | null | undefined): string {
+  if (score == null || Number.isNaN(score)) return "#9ca3af"
   const t = Math.max(0, Math.min(1, score / 100))
-  const hue = t * 130 // 0 红 → 130 绿
+  const hue = t * 130
   return `hsl(${hue}, 65%, 45%)`
 }

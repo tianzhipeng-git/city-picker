@@ -36,6 +36,10 @@ if mode != "11":
 PY
 }
 
+checkpoint_wal() {
+  uv run python -c "from app.db import get_conn; c=get_conn(); c.execute('PRAGMA wal_checkpoint(TRUNCATE)'); c.close()"
+}
+
 case "$mode" in
   bootstrap)
     uv run python pipeline/01_fetch_divisions.py
@@ -43,24 +47,32 @@ case "$mode" in
     uv run python pipeline/02b_city_coord_fallback.py
     uv run python pipeline/03b_fetch_climate_meteostat.py
     uv run python pipeline/04_compute_metrics.py
+    checkpoint_wal
     ;;
   enrich)
     apply_phase4_step 11
+    uv run python pipeline/03b_fetch_climate_meteostat.py
     uv run python pipeline/07_fetch_earthquakes.py
     uv run python pipeline/08_fetch_airports.py
     uv run python pipeline/09_fetch_heritage.py
     uv run python pipeline/10_import_official.py fixtures/official.json
     apply_phase4_step 12_15
     uv run python pipeline/04_compute_metrics.py
-    uv run python -c "from app.db import get_conn; c=get_conn(); c.execute('PRAGMA wal_checkpoint(TRUNCATE)'); c.close()"
+    checkpoint_wal
     ;;
   apply_phase4)
     apply_phase4_step 11
+    uv run python pipeline/03b_fetch_climate_meteostat.py
     uv run python pipeline/07_fetch_earthquakes.py
     uv run python pipeline/08_fetch_airports.py
     apply_phase4_step 12_15
     uv run python pipeline/04_compute_metrics.py
-    uv run python -c "from app.db import get_conn; c=get_conn(); c.execute('PRAGMA wal_checkpoint(TRUNCATE)'); c.close()"
+    checkpoint_wal
+    ;;
+  score_and_mine)
+    uv run python pipeline/03b_fetch_climate_meteostat.py
+    uv run python pipeline/04_compute_metrics.py
+    checkpoint_wal
     ;;
   fetch_phase4)
     uv run python pipeline/11_fetch_geo_elevation.py
@@ -73,10 +85,11 @@ case "$mode" in
     shift
     uv run python pipeline/03_fetch_climate.py "$@"
     uv run python pipeline/04_compute_metrics.py
+    checkpoint_wal
     ;;
   legacy_poi)
     uv run python pipeline/05_fetch_poi_wikidata.py
     uv run python pipeline/06b_retry_osm.py
     ;;
-  *) echo 'Usage: run_pipeline.sh [bootstrap|enrich|apply_phase4|fetch_phase4|climate_only [--limit N] [--codes CODE,...]|legacy_poi]' >&2; exit 2 ;;
+  *) echo 'Usage: run_pipeline.sh [bootstrap|enrich|apply_phase4|score_and_mine|fetch_phase4|climate_only [--limit N] [--codes CODE,...]|legacy_poi]' >&2; exit 2 ;;
 esac

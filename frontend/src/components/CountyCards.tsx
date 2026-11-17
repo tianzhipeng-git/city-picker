@@ -1,31 +1,36 @@
-import { ArrowUpRight, Plus, Check, Thermometer, TrainFront, Hospital, Mountain, Home } from "lucide-react"
+import { ArrowUpRight, Plus, Check, Thermometer, TrainFront, Hospital, Mountain, Home, Sparkles } from "lucide-react"
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription } from "@/components/ui/empty"
-import type { CountyItem } from "@/lib/api"
-import { fmtMetric } from "@/lib/metrics"
+import type { ClusterSummary, CountyItem } from "@/lib/api"
+import type { ClimateMode } from "@/lib/filters"
+import { SIX_DIMENSIONS, climateScoreByMode, clusterColor, fmtMetric, scoreColor } from "@/lib/metrics"
 
 export default function CountyCards({
   items,
   loading,
   selected,
+  climateMode = "all",
+  clusters,
   onSelect,
   onCompare,
 }: {
   items: CountyItem[]
   loading: boolean
   selected: string[]
+  climateMode?: ClimateMode
+  clusters?: ClusterSummary[]
   onSelect: (code: string) => void
   onCompare: (item: CountyItem) => void
 }) {
   if (loading)
     return (
       <div className="city-grid" aria-label="加载县域">
-        <Skeleton className="h-72" />
-        <Skeleton className="h-72" />
-        <Skeleton className="h-72" />
+        <Skeleton className="h-80" />
+        <Skeleton className="h-80" />
+        <Skeleton className="h-80" />
       </div>
     )
   if (!items.length)
@@ -33,7 +38,7 @@ export default function CountyCards({
       <Empty>
         <EmptyHeader>
           <EmptyTitle>暂时没有符合条件的县域</EmptyTitle>
-          <EmptyDescription>试着放宽温度、海拔、房价或距离条件；缺失数据也会被硬性筛选排除。</EmptyDescription>
+          <EmptyDescription>试着放宽温度、海拔、生活原型、帕累托前沿或距离条件；缺失数据也会被硬性筛选排除。</EmptyDescription>
         </EmptyHeader>
       </Empty>
     )
@@ -41,19 +46,22 @@ export default function CountyCards({
     <div className="city-grid">
       {items.map((item) => {
         const picked = selected.includes(item.code)
+        const tags = Array.isArray(item.insight_tags) ? item.insight_tags : []
         const housingText =
           item.housing_price_county != null
             ? `${fmtMetric("housing_price_county", item.housing_price_county)} 元/㎡`
-            : item.housing_price_city != null
-              ? `地市 ${fmtMetric("housing_price_city", item.housing_price_city)}`
-              : "—"
+            : item.cost_tier
+              ? `${item.cost_tier}${item.housing_price_city != null ? ` · 地市${fmtMetric("housing_price_city", item.housing_price_city)}` : " (推算)"}`
+              : item.housing_price_city != null
+                ? `地市 ${fmtMetric("housing_price_city", item.housing_price_city)}`
+                : "—"
         return (
           <Card key={item.code} className="city-card">
-            <CardHeader>
+            <CardHeader className="pb-3">
               <div className="flex items-start justify-between gap-3">
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-1.5">
                   <CardDescription>
-                    {item.province_name} / {item.city_name}
+                    {item.province_name} / {item.city_name} · {item.type}
                   </CardDescription>
                   <CardTitle>
                     <button className="city-name" onClick={() => onSelect(item.code)}>
@@ -67,20 +75,63 @@ export default function CountyCards({
                   <span>偏好匹配</span>
                 </div>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                <Badge variant="secondary">{item.type}</Badge>
-                {item.elevation_m != null && (
-                  <Badge variant={item.elevation_m >= 2500 ? "destructive" : "outline"}>
-                    海拔 {fmtMetric("elevation_m", item.elevation_m)}m
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {item.cluster_name && (
+                  <Badge variant="outline" className="gap-1.5 font-normal">
+                    <span
+                      className="size-2 rounded-full shrink-0"
+                      style={{ backgroundColor: clusterColor(item.cluster_id, clusters) }}
+                    />
+                    {item.cluster_name}
                   </Badge>
                 )}
-                {item.pm25_chap != null && (
-                  <Badge variant="outline">PM2.5 {fmtMetric("pm25_chap", item.pm25_chap)}</Badge>
+                {item.is_pareto === 1 && (
+                  <Badge variant="secondary" className="gap-1 bg-amber-500/15 text-amber-900 border-amber-500/30">
+                    <Sparkles size={11} />
+                    帕累托前沿
+                  </Badge>
+                )}
+                {tags.map((tag) => (
+                  <Badge key={tag} variant="outline" className="border-primary/35 bg-primary/5 text-primary">
+                    {tag}
+                  </Badge>
+                ))}
+                {item.elevation_m != null && item.elevation_m >= 2500 && (
+                  <Badge variant="destructive">高原 {fmtMetric("elevation_m", item.elevation_m)}m</Badge>
                 )}
               </div>
             </CardHeader>
-            <CardContent>
-              <div className="weather-pair">
+            <CardContent className="flex flex-col gap-3">
+              <div className="grid grid-cols-3 gap-x-3 gap-y-2 rounded-lg bg-muted/50 p-2.5">
+                {SIX_DIMENSIONS.map((d) => {
+                  const val =
+                    d.scoreKey === "score_climate"
+                      ? climateScoreByMode(item, climateMode)
+                      : (item[d.scoreKey] as number | null)
+                  const shortLabel =
+                    d.scoreKey === "score_climate" && climateMode !== "all"
+                      ? climateMode === "winter"
+                        ? "避寒"
+                        : "避暑"
+                      : d.short
+                  return (
+                    <div key={d.scoreKey} className="flex flex-col gap-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-muted-foreground">{shortLabel}</span>
+                        <span className="font-medium tabular-nums">{fmtMetric(d.scoreKey, val)}</span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-background overflow-hidden">
+                        <div
+                          className="h-full rounded-full"
+                          style={{ width: `${Math.max(0, Math.min(100, val ?? 0))}%`, background: scoreColor(val) }}
+                        />
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+
+              <div className="weather-pair !mb-0">
                 <div>
                   <span>
                     <Thermometer size={14} />
@@ -99,16 +150,18 @@ export default function CountyCards({
                   </strong>
                 </div>
               </div>
+
               <div className="city-facts">
                 <span>
-                  舒适 / 桑拿天{" "}
-                  <b>
-                    {fmtMetric("comfort_days", item.comfort_days)} / {fmtMetric("muggy_days", item.muggy_days)}天
-                  </b>
+                  <Home size={13} />
+                  成本 <b>{housingText}</b>
                 </span>
                 <span>
-                  <Home size={13} />
-                  二手房 <b>{housingText}</b>
+                  <Mountain size={13} />
+                  海拔 / PM2.5{" "}
+                  <b>
+                    {fmtMetric("elevation_m", item.elevation_m)}m · {fmtMetric("pm25_chap", item.pm25_chap)}
+                  </b>
                 </span>
                 <span>
                   <TrainFront size={13} />
@@ -117,17 +170,6 @@ export default function CountyCards({
                 <span>
                   <Hospital size={13} />
                   三甲医院 <b>{fmtMetric("tertiary_hospital_km", item.tertiary_hospital_km)} km</b>
-                </span>
-                <span>
-                  七普人口 <b>{fmtMetric("pop_census7", item.pop_census7 ?? item.population)}</b>
-                </span>
-                <span>
-                  <Mountain size={13} />
-                  台风 / 抗震{" "}
-                  <b>
-                    {fmtMetric("typhoon_count_50y", item.typhoon_count_50y)}次 ·{" "}
-                    {item.seismic_intensity != null ? `${item.seismic_intensity}度` : "—"}
-                  </b>
                 </span>
               </div>
             </CardContent>

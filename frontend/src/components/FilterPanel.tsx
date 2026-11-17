@@ -1,3 +1,4 @@
+import { Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
@@ -10,13 +11,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Slider } from "@/components/ui/slider"
 import { Separator } from "@/components/ui/separator"
 import type { MetaInfo } from "@/lib/api"
-import { RANGE_FILTERS, type RangeFilterDef } from "@/lib/metrics"
-import { emptyFilters, type Filters } from "@/lib/filters"
-
-const LABELS = { w_winter: "冬季温暖", w_summer: "夏季凉爽", w_comfort: "全年舒适", w_scale: "适中规模" }
+import { RANGE_FILTERS, SIX_DIMENSIONS, type RangeFilterDef } from "@/lib/metrics"
+import { CLIMATE_MODES, detectPersona, emptyFilters, type ClimateMode, type Filters } from "@/lib/filters"
 
 const FILTER_GROUPS: { id: RangeFilterDef["group"]; title: string; defaultOpen?: boolean }[] = [
   { id: "climate", title: "气候、空气与海拔", defaultOpen: true },
@@ -35,7 +35,7 @@ export default function FilterPanel({
   onChange: (f: Filters) => void
 }) {
   const set = (patch: Partial<Filters>) => onChange({ ...filters, ...patch })
-  const weightSum = Object.values(filters.weights).reduce((a, b) => a + b, 0)
+  const weightSum = Object.values(filters.weights).reduce((a, b) => a + b, 0) || 1
 
   return (
     <div className="flex flex-col gap-5">
@@ -76,7 +76,116 @@ export default function FilterPanel({
             </Select>
           </Field>
         ))}
+
+        <Field>
+          <FieldLabel htmlFor="cluster-select">县域生活方式原型</FieldLabel>
+          <Select
+            value={filters.cluster_id === null ? "all" : String(filters.cluster_id)}
+            onValueChange={(v) => set({ cluster_id: v === "all" ? null : Number(v) })}
+          >
+            <SelectTrigger id="cluster-select" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value="all">全部生活原型（7类）</SelectItem>
+                {meta?.clusters?.map((c) => (
+                  <SelectItem key={c.cluster_id} value={String(c.cluster_id)}>
+                    <span className="inline-flex items-center gap-2">
+                      <span className="size-2.5 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
+                      <span>{c.cluster_name}</span>
+                      <span className="text-xs text-muted-foreground">({c.county_count})</span>
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </Field>
+
+        <button
+          type="button"
+          aria-pressed={filters.pareto_only}
+          onClick={() => set({ pareto_only: !filters.pareto_only })}
+          className={`rounded-xl border p-3 text-left transition-colors ${
+            filters.pareto_only
+              ? "border-primary bg-secondary/70"
+              : "border-border bg-muted/30 hover:bg-muted/60"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-sm font-medium">
+              <Sparkles size={14} className="text-primary" />
+              仅看帕累托前沿县
+            </span>
+            <Badge variant={filters.pareto_only ? "default" : "secondary"}>
+              {meta?.pareto_count != null ? `${meta.pareto_count} 县` : "前沿"}
+            </Badge>
+          </div>
+          <p className="text-xs text-muted-foreground mt-1 leading-4">
+            筛选六维评分无明显短板、不被任何其他县全面碾压的高性价比目的地
+          </p>
+        </button>
       </FieldGroup>
+
+      <Separator />
+
+      <details open>
+        <summary className="cursor-pointer font-semibold mb-3 flex items-center justify-between">
+          <span>六维偏好与季节口径</span>
+          {filters.persona === "custom" && <Badge variant="outline">自定义</Badge>}
+        </summary>
+        <FieldGroup>
+          <Field>
+            <FieldLabel>气候体感子模式</FieldLabel>
+            <ToggleGroup
+              type="single"
+              value={filters.climate_mode}
+              onValueChange={(v) => {
+                if (!v) return
+                const nextMode = v as ClimateMode
+                set({ climate_mode: nextMode, persona: detectPersona(filters.weights, nextMode) })
+              }}
+              className="grid grid-cols-3 gap-1.5 w-full"
+            >
+              {CLIMATE_MODES.map((m) => (
+                <ToggleGroupItem key={m.value} value={m.value} className="text-xs px-1.5 h-8 border">
+                  {m.label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </Field>
+
+          {SIX_DIMENSIONS.map((d) => {
+            const k = d.weightKey
+            return (
+              <Field key={k}>
+                <FieldLabel htmlFor={k} className="justify-between">
+                  {d.label}
+                  <span className="tabular-nums">{Math.round((filters.weights[k] / weightSum) * 100)}%</span>
+                </FieldLabel>
+                <Slider
+                  id={k}
+                  aria-label={d.label}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={[filters.weights[k]]}
+                  onValueChange={([v]) => {
+                    const weights = { ...filters.weights, [k]: v }
+                    if (Object.values(weights).some((n) => n > 0)) {
+                      set({ weights, persona: detectPersona(weights, filters.climate_mode) })
+                    }
+                  }}
+                />
+              </Field>
+            )
+          })}
+          <FieldDescription>
+            权重自动归一化；手动微调滑块将自动切为“自定义偏好”，缺失维度重分配其余权重。
+          </FieldDescription>
+        </FieldGroup>
+      </details>
 
       <Separator />
 
@@ -93,37 +202,6 @@ export default function FilterPanel({
           </details>
         )
       })}
-
-      <Separator />
-
-      <details>
-        <summary className="cursor-pointer font-semibold mb-4">调整匹配偏好</summary>
-        <FieldGroup>
-          {(Object.keys(LABELS) as (keyof typeof LABELS)[]).map((k) => (
-            <Field key={k}>
-              <FieldLabel htmlFor={k} className="justify-between">
-                {LABELS[k]}
-                <span>{Math.round((filters.weights[k] / weightSum) * 100)}%</span>
-              </FieldLabel>
-              <Slider
-                id={k}
-                aria-label={LABELS[k]}
-                min={0}
-                max={1}
-                step={0.05}
-                value={[filters.weights[k]]}
-                onValueChange={([v]) => {
-                  const weights = { ...filters.weights, [k]: v }
-                  if (Object.values(weights).some((n) => n > 0)) set({ weights })
-                }}
-              />
-            </Field>
-          ))}
-          <FieldDescription>
-            权重自动归一；缺失维度不当作零分，其余维度重新分配权重。医疗与灾害不参与此分数。
-          </FieldDescription>
-        </FieldGroup>
-      </details>
 
       <p className="text-xs leading-5 text-muted-foreground">
         设置硬性条件后，该指标缺失的县域会被排除。距离指标均为球面直线距离。
