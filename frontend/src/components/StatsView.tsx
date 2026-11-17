@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine,
@@ -9,7 +10,7 @@ import { METRICS } from "@/lib/metrics"
 
 // 统计页展示顺序(挑选最有信息量的指标)
 const SHOW_KEYS = [
-  "lying_index", "temp_annual", "temp_jan", "temp_jul",
+  "airport_distance_km", "eq_count_50y", "heatwave_days", "heavy_rain_days", "lying_index", "temp_annual", "temp_jan", "temp_jul",
   "comfort_days", "hot_days", "cold_days",
   "precip_annual", "sunshine_hours", "population", "pop_density",
   "score_winter", "score_summer", "score_comfort", "score_scale",
@@ -18,10 +19,12 @@ const SHOW_KEYS = [
 export default function StatsView() {
   const [dist, setDist] = useState<Record<string, Distribution> | null>(null)
 
+  const [error,setError] = useState("")
   useEffect(() => {
-    fetchDistributions().then(setDist).catch(() => setDist({}))
+    fetchDistributions().then(setDist).catch(e => setError(String(e)))
   }, [])
 
+  if (error) return <Alert variant="destructive"><AlertTitle>统计加载失败</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>
   if (!dist) {
     return (
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -75,7 +78,7 @@ export default function StatsView() {
                         : undefined}
                       stroke="#888" strokeDasharray="3 3"
                     />
-                    <Bar dataKey="count" fill="#6366f1" radius={[2, 2, 0, 0]} isAnimationActive={false} />
+                    <Bar dataKey="count" fill="var(--primary)" radius={[2, 2, 0, 0]} isAnimationActive={false} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

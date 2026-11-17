@@ -53,11 +53,12 @@ def main() -> None:
         )
 
     with get_conn() as conn:
-        conn.execute("DELETE FROM counties")
-        conn.execute("DELETE FROM climate_monthly")
         conn.executemany(
             "INSERT INTO counties(code, name, type, province_code, province_name, "
-            "city_code, city_name) VALUES(?,?,?,?,?,?,?)",
+            "city_code, city_name) VALUES(?,?,?,?,?,?,?) "
+            "ON CONFLICT(code) DO UPDATE SET name=excluded.name,type=excluded.type,"
+            "province_code=excluded.province_code,province_name=excluded.province_name,"
+            "city_code=excluded.city_code,city_name=excluded.city_name",
             rows,
         )
     log_step("01_divisions", f"{len(rows)} 个县级单元, {len(prov_map)} 省, {len(cities)} 地级")

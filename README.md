@@ -1,83 +1,67 @@
-# 养老躺平城市选择器
+# 栖居 · 县域生活探索
 
-为全国 **2978 个县级单元**(县/县级市/市辖区/旗等)提供养老宜居度筛选与排行。
-核心设计: **数据全部预跑入本地 SQLite, 查询时零外部依赖**, 任何筛选/排序/统计都在毫秒级完成。
+在全国县级目的地中，按气候与生活条件寻找适合自己的小城。基于 SQLite 本地数据，FastAPI 查询、React 界面；来源和口径直接可查。
 
 ## 功能
 
-- **筛选排行**: 按省份/类型/名称搜索, 滑块设置硬性条件(冬季最低温、夏季最高温、舒适天数、日照、降水、人口规模、人均GDP、连锁门店、医院数、最近机场距离), 按躺平指数或任意指标排序
-- **自定义权重**: 冬季温暖 / 夏季凉爽 / 全年舒适 / 城市规模 四维权重可调, 实时重算排行
-- **地图总览**: 全国县级散点图, 按躺平指数着色, 点击查看
-- **城市详情**: 四维评分、12 个月气温/降水平均值图、全部原始指标
-- **数据分布**: 各指标直方图与分位数统计
+- 四季均衡、向暖而居、寻找清凉、慢享日常四种偏好，可调四维权重。
+- 搜索省、市、县或区划代码；气温、人口、交通、设施、历史地震筛选。
+- 最多四城并排对比；筛选和偏好写入 URL，可分享与恢复。
+- 地图沿用筛选和权重；统计图展示全国可用样本分布。
+- 县域详情提供气候曲线、地方文化、官方资料及逐条来源。
+- 数据来源页展示真实覆盖率、统计期、空间口径与限制。
 
-## 数据与口径
+**匹配分只衡量气候与规模偏好**，不代表医疗质量、生活成本或灾害安全。缺失显示“—”，开放地图计数为0显示“未收录”。
 
-| 层 | 来源 | 说明 |
-|---|---|---|
-| 区划主表 | modood/Administrative-divisions-of-China | 统计局口径, 2978 个县级单元, 6 位区划代码为主键 |
-| 人口/面积/坐标 | Wikidata SPARQL | 按区划代码(P442)匹配, 缺坐标的用所属地级市中心兜底 |
-| 气候 | Meteostat 气象观测站月值(主力) | 每县匹配最近观测站, 2015–2024 多年平均; `03_fetch_climate.py` 可用 Open-Meteo ERA5 格点数据增量升级(免费层有每小时限额, 脚本内置限速/退避/断点续跑) |
-| 经济 | Wikipedia 地级市人均GDP列表(2024) | 县归属地级市口径, 361 个地级市覆盖 2631 县; Wikidata 县级 GDP 覆盖极少故弃用 |
-| 商业 | OSM/Overpass 连锁品牌门店 | 蜜雪冰城/瑞幸/库迪/肯德基/麦当劳/华莱士/正新鸡排 7 品牌门店计数, 作为商业活力代理指标 |
-| 医疗 | OSM/Overpass `amenity=hospital` | 每县半径内医院计数(覆盖优于 Wikidata) |
-| 交通 | Wikidata SPARQL | 火车站计数(全球取数+bbox 过滤)、最近机场直线距离(km) |
-| 景点 | Wikidata SPARQL | 公园/博物馆/世界遗产/旅游景点实例计数 |
+## 本地运行
 
-**躺平指数**(0-100) = 0.30×冬季温暖度 + 0.30×夏季凉爽度 + 0.25×全年舒适度 + 0.15×规模适宜度。
-评分规则见 `backend/pipeline/04_compute_metrics.py`, 前端可自定义权重重算。
+环境：Python 3.12+、uv、Node 20+、pnpm。
 
-POI/经济/商业维度的实现见 `05_fetch_poi_wikidata.py` 与 `06_fetch_chain_stores.py`
-(限流失败省可用 `06b_retry_osm.py` 按 bbox 瓦片补漏)。调研文档其余方向
-(医保定点、A 级景区官方名录、12306 可达性、县情文案)如需更权威口径可继续扩展。
-
-## 目录结构
-
-```
-backend/
-  app/            FastAPI 应用(db.py: SQLite schema/连接, main.py: API)
-  pipeline/       数据管道(01 区划 → 02/02b Wikidata → 03/03b 气候 → 04 评分
-                  → 05 POI/GDP → 06/06b OSM 连锁门店与医院)
-frontend/         Vite + React + TypeScript + shadcn/ui + Leaflet + Recharts
-scripts/run_pipeline.sh   一键跑全量数据管道
-data/city_picker.db       预跑好的主数据库(.gitignore, 可随时重跑生成)
-```
-
-## 快速开始
-
-前置: [uv](https://docs.astral.sh/uv/), Node.js ≥ 20, pnpm。
-
-```bash
-# 1. 跑数据管道(首次全量; 气候采集支持断点续跑, 遇限流自动退避)
-bash scripts/run_pipeline.sh
-
-# 2. 启动后端(API: http://localhost:8100)
+```sh
+# 已有 data/city_picker.db 时直接启动，自动创建新表/字段
 cd backend
 uv run uvicorn app.main:app --port 8100
 
-# 3. 启动前端(开发模式, http://localhost:5173)
+# 另一个终端
 cd frontend
-pnpm install
+pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-只更新气候/评分(不重建主表): `bash scripts/run_pipeline.sh climate_only`
+打开 http://localhost:5173。API 文档：http://localhost:8100/docs。
 
-## API 摘要
+空库先在项目根目录运行 `bash scripts/run_pipeline.sh bootstrap`，再运行 `bash scripts/run_pipeline.sh enrich`。bootstrap 增量更新区划，不清空已有气候与观察记录。测试可通过 `CITY_PICKER_DB` 指定独立数据库。
 
-- `GET /api/meta` — 省份/类型枚举、数据规模、管道运行状态
-- `GET /api/counties` — 列表(分页/搜索/省份/类型/任意指标 min-max 筛选/排序/自定义权重)
-- `GET /api/counties/{code}` — 详情 + 逐月气候
-- `GET /api/counties/points` — 地图散点轻量数据
-- `GET /api/stats/distributions` — 各指标直方图与分位数
+## 数据更新
 
-## 已知限制
+```sh
+# USGS、机场、文旅部非遗、官方资料，复用缓存
+bash scripts/run_pipeline.sh enrich
+# ERA5 指定县或限量升级；可以覆盖旧气象站口径
+bash scripts/run_pipeline.sh climate_only --codes 530581,532901 --limit 8
+# 旧版 POI 采集器保留为独立步骤
+bash scripts/run_pipeline.sh legacy_poi
+```
 
-- 人口为 Wikidata 公开口径(多为七普), 面积约 5% 缺失
-- 市辖区的"城市规模"评分意义有限(其人口密度极高), 建议结合类型筛选使用
-- 气候为“最近观测站”口径, 同站多县数值相同; 西部站点稀疏处精度有限(可用 `03_fetch_climate.py` 升级 ERA5 格点口径)
-- 观测站月值无日照/降水天数, 这两个字段仅 ERA5 口径的县有值
-- 人均GDP 为**地级市口径**(县无权威公开县级 GDP), 同市各县共享一个值
-- 连锁门店/医院为 **OSM 开放口径**: 高德/百度 POI 条款禁止落库, OSM 在中国县域
-  完整度有限, 该指标反映县与县之间的**相对**活跃度而非绝对数量, 页面已明示口径
-- 火车站/机场/景点为 Wikidata 口径, 覆盖偏向知名度较高的设施
+实际覆盖和新增来源见 [升级记录](docs/upgrade.md)。全国机场距离与历史地震已经采集；官方医疗为县级试点，非遗为2011年第三批名单，ERA5仅部分县完成升级。页面不会把计划中的来源显示为已采集。
+
+## 目录与接口
+
+- `backend/app/`：数据库、统一评分、来源目录、查询API。
+- `backend/pipeline/`：基础数据与新增来源采集、官方数据导入。
+- `backend/fixtures/official.json`：带出处的官方资料样本。
+- `backend/tests/`：评分、缺失、参数、气象灾害、入库回滚回归测试。
+- `frontend/src/`：偏好筛选、卡片、对比、地图、详情和来源页面。
+- `data/`：本地SQLite、原始缓存、待核验记录（不提交Git）。
+
+接口：`GET /api/meta`、`/api/counties`、`/api/counties/points`、`/api/counties/{code}`、`/api/sources`、`/api/stats/distributions`。
+
+## 验证
+
+```sh
+cd backend
+uv run python -m unittest discover -s tests -v
+cd ../frontend
+pnpm build
+pnpm lint
+```

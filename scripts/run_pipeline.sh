@@ -1,35 +1,82 @@
 #!/usr/bin/env bash
-# 一键运行数据管道: 区划主表 → Wikidata → 气候(断点续跑) → 评分 → 多维 POI(医疗/交通/景点/经济/商业)
-# 用法: bash scripts/run_pipeline.sh [climate_only] [with_era5]
+# Incremental entry points; existing SQLite is retained.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../backend"
+mode="${1:-enrich}"
 
-cd backend
+apply_phase4_step() {
+  local step_num="$1"
+  uv run python - "$step_num" <<'PY'
+import importlib.util, sys
+from pathlib import Path
+from app.db import connection, init_db, log_step
 
-if [ "${1:-}" != "climate_only" ]; then
-  echo "==> [1/4] 行政区划主表"
-  uv run python pipeline/01_fetch_divisions.py
-  echo "==> [2/4] Wikidata 人口/面积/坐标"
-  uv run python pipeline/02_fetch_wikidata.py
-  uv run python pipeline/02b_city_coord_fallback.py
-else
-  echo "==> 跳过主表重建(仅补采气候)"
-fi
+sys.path.insert(0, str(Path("pipeline").resolve()))
+init_db()
 
-echo "==> [3/4] 气候采集: Meteostat 观测站(主力, 几分钟完成)"
-uv run python pipeline/03b_fetch_climate_meteostat.py
-if [ "${2:-}" = "with_era5" ]; then
-  echo "==> [3b] Open-Meteo ERA5 格点升级(有限额, 慢速慢跑, 可中断续跑)"
-  uv run python pipeline/03_fetch_climate.py
-fi
+def load_mod(pattern: str):
+    path = next(Path("pipeline").glob(pattern))
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return path.stem, mod
 
-echo "==> [4/6] 指标计算与躺平指数"
-uv run python pipeline/04_compute_metrics.py
+mode = sys.argv[1]
+patterns = ["11_*.py"] if mode == "11" else ["12_*.py", "13_*.py", "14_*.py", "15_*.py"]
+for pat in patterns:
+    stem, mod = load_mod(pat)
+    with connection() as conn:
+        res = mod.apply_to_db(conn)
+    log_step(stem, f"已入库 {res if res else '完成'}")
+    print(f"[apply] {stem}: {res}", flush=True)
 
-echo "==> [5/6] 交通/景点/经济 (Wikidata POI + 维基人均GDP)"
-uv run python pipeline/05_fetch_poi_wikidata.py
+if mode != "11":
+    with connection() as conn:
+        conn.execute("UPDATE counties SET population = COALESCE(population, pop_census7) WHERE population IS NULL")
+PY
+}
 
-echo "==> [6/6] 连锁门店/医院 (OSM Overpass 瓦片查询, 30+ 省, 约 1 小时; 幂等可重跑)"
-uv run python pipeline/06b_retry_osm.py
-
-echo "==> 完成. 启动服务: cd backend && uv run uvicorn app.main:app --port 8100"
+case "$mode" in
+  bootstrap)
+    uv run python pipeline/01_fetch_divisions.py
+    uv run python pipeline/02_fetch_wikidata.py
+    uv run python pipeline/02b_city_coord_fallback.py
+    uv run python pipeline/03b_fetch_climate_meteostat.py
+    uv run python pipeline/04_compute_metrics.py
+    ;;
+  enrich)
+    apply_phase4_step 11
+    uv run python pipeline/07_fetch_earthquakes.py
+    uv run python pipeline/08_fetch_airports.py
+    uv run python pipeline/09_fetch_heritage.py
+    uv run python pipeline/10_import_official.py fixtures/official.json
+    apply_phase4_step 12_15
+    uv run python pipeline/04_compute_metrics.py
+    uv run python -c "from app.db import get_conn; c=get_conn(); c.execute('PRAGMA wal_checkpoint(TRUNCATE)'); c.close()"
+    ;;
+  apply_phase4)
+    apply_phase4_step 11
+    uv run python pipeline/07_fetch_earthquakes.py
+    uv run python pipeline/08_fetch_airports.py
+    apply_phase4_step 12_15
+    uv run python pipeline/04_compute_metrics.py
+    uv run python -c "from app.db import get_conn; c=get_conn(); c.execute('PRAGMA wal_checkpoint(TRUNCATE)'); c.close()"
+    ;;
+  fetch_phase4)
+    uv run python pipeline/11_fetch_geo_elevation.py
+    uv run python pipeline/12_fetch_air_climate.py --skip-aq
+    uv run python pipeline/13_fetch_housing_socio.py --skip-remote
+    uv run python pipeline/14_fetch_rail_medical.py
+    uv run python pipeline/15_fetch_culture_disaster.py
+    ;;
+  climate_only)
+    shift
+    uv run python pipeline/03_fetch_climate.py "$@"
+    uv run python pipeline/04_compute_metrics.py
+    ;;
+  legacy_poi)
+    uv run python pipeline/05_fetch_poi_wikidata.py
+    uv run python pipeline/06b_retry_osm.py
+    ;;
+  *) echo 'Usage: run_pipeline.sh [bootstrap|enrich|apply_phase4|fetch_phase4|climate_only [--limit N] [--codes CODE,...]|legacy_poi]' >&2; exit 2 ;;
+esac

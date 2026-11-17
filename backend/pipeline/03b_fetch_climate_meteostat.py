@@ -176,6 +176,7 @@ def save(conn, code: str, result: dict) -> None:
         "INSERT INTO climate_monthly(code, month, temp, precip) VALUES(?,?,?,?)",
         [(code, r["month"], r["temp"], r["precip"]) for r in result["monthly"]],
     )
+    conn.execute("UPDATE counties SET climate_source='Meteostat 月值近似', climate_period='2015–2024' WHERE code=?", (code,))
     conn.commit()
 
 

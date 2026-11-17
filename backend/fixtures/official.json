@@ -1,0 +1,5 @@
+[
+  {"code":"530581","county_name":"腾冲市","metric":"medical_institutions","value":405,"unit":"所","source":"腾冲市卫生健康局","url":"https://www.tengchong.gov.cn/info/10542/5594703.htm","period":"2024","method":"人工核验原文：医疗卫生机构总数，包括诊所、卫生所等，不等于医院数"},
+  {"code":"530581","county_name":"腾冲市","metric":"hospital_beds","value":4884,"unit":"张","source":"腾冲市卫生健康局","url":"https://www.tengchong.gov.cn/info/10542/5594703.htm","period":"2024","method":"人工核验原文：开放病床数"},
+  {"code":"530581","county_name":"腾冲市","metric":"doctors","value":2233,"unit":"人","source":"腾冲市卫生健康局","url":"https://www.tengchong.gov.cn/info/10542/5594703.htm","period":"2024","method":"人工核验原文：执业（助理）医师数"}
+]

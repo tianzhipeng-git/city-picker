@@ -35,7 +35,7 @@ def score_winter(temp_jan: float) -> float:
 
 def score_summer(temp_jul: float, hot_days: float) -> float:
     base = lerp(temp_jul, 30, 20)  # 30°C→0, 20°C→100
-    penalty = clamp(hot_days / 60) * 30  # 炎热天越多额外扣分
+    penalty = clamp(hot_days / 60, 0, 1) * 30  # 炎热天越多额外扣分
     return clamp(base - penalty)
 
 
@@ -80,6 +80,8 @@ def main() -> None:
              round(ssc, 1) if ssc is not None else None, round(lying, 1), r["code"]),
         )
         updated += 1
+    from app.scoring import DEFAULT_W, weighted_expr
+    conn.execute(f"UPDATE counties SET lying_index={weighted_expr(DEFAULT_W)}")
     conn.commit()
     conn.close()
     log_step("04_scores", f"评分完成 {updated} 个县")

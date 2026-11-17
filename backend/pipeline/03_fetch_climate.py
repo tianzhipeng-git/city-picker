@@ -8,6 +8,7 @@
 """
 
 import asyncio
+import argparse
 import math
 import random
 import sys
@@ -19,6 +20,9 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.db import get_conn, init_db, log_step  # noqa: E402
+
+from climate_metrics import hazards
+from evidence import record
 
 API = "https://archive-api.open-meteo.com/v1/archive"
 START, END = "2015-01-01", "2024-12-31"
@@ -63,6 +67,11 @@ def percentile(sorted_vals: list[float], p: float) -> float:
 def aggregate(daily: dict) -> dict:
     """从日值序列计算月度均值与多年衍生指标."""
     times = daily["time"]
+    if len(times) < 365 * 9:
+        raise ValueError('Expected a complete ten-year daily series')
+    for field in DAILY_VARS.split(','):
+        if len(daily[field]) != len(times) or sum(v is not None for v in daily[field]) < .95 * len(times):
+            raise ValueError(f'Insufficient daily coverage: {field}')
     tmean = daily["temperature_2m_mean"]
     tmax = daily["temperature_2m_max"]
     tmin = daily["temperature_2m_min"]
@@ -103,7 +112,7 @@ def aggregate(daily: dict) -> dict:
         if sun[i] is not None:
             sun_sum += sun[i]  # 秒
 
-    years = max(1, n / 365.25)
+    years = len(times) / 365.25
     monthly = [
         {
             "month": m,
@@ -127,7 +136,7 @@ def aggregate(daily: dict) -> dict:
         "hot_days": round(hot_days / years, 0),
         "cold_days": round(cold_days / years, 0),
     }
-    return {"metrics": metrics, "monthly": monthly}
+    return {"metrics": metrics, "monthly": monthly, "hazards": hazards(daily)}
 
 
 def save(conn, code: str, result: dict) -> None:
@@ -146,6 +155,11 @@ def save(conn, code: str, result: dict) -> None:
         "INSERT INTO climate_monthly(code, month, temp, precip) VALUES(?,?,?,?)",
         [(code, r["month"], r["temp"], r["precip"]) for r in result["monthly"]],
     )
+    conn.execute("UPDATE counties SET climate_source='Open-Meteo ERA5', climate_period='2015–2024', heatwave_days=?, heavy_rain_days=?, dry_spell_days=? WHERE code=?",
+                 (result['hazards']['heatwave_days'], result['hazards']['heavy_rain_days'], result['hazards']['dry_spell_days'], code))
+    for key, value in {**m, **result['hazards']}.items():
+        record(conn, code, key, value, source='Open-Meteo ERA5', url=API,
+               period='2015–2024', scope='县中心格点', unit=('°C' if key.startswith('temp_') else 'mm' if key == 'precip_annual' else '小时' if key == 'sunshine_hours' else '天'), method='ERA5逐日值聚合；干旱为全时段最长连续日降水<1mm天数')
     conn.commit()
 
 
@@ -156,7 +170,7 @@ async def fetch_chunk(client: httpx.AsyncClient, limiter: RateLimiter,
         "latitude": ",".join(f"{la:.4f}" for _, la, _ in chunk),
         "longitude": ",".join(f"{lo:.4f}" for _, _, lo in chunk),
         "start_date": START, "end_date": END,
-        "daily": DAILY_VARS, "timezone": "Asia/Shanghai",
+        "daily": DAILY_VARS, "timezone": "Asia/Shanghai", "models": "era5",
     }
     for attempt in range(MAX_RETRY):
         await limiter.acquire()
@@ -220,19 +234,26 @@ async def run(tasks: list[tuple[str, float, float]]) -> tuple[int, int]:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--limit', type=int, default=0)
+    parser.add_argument('--codes', default='')
+    options = parser.parse_args()
     init_db()
     conn = get_conn()
     rows = conn.execute(
         "SELECT c.code, c.lat, c.lng FROM counties c "
-        "WHERE c.lat IS NOT NULL AND c.code NOT IN "
-        "(SELECT DISTINCT code FROM climate_monthly)"
+        "WHERE c.lat IS NOT NULL AND c.lng IS NOT NULL AND "
+        "(c.climate_source IS NULL OR c.climate_source != 'Open-Meteo ERA5') ORDER BY c.code"
     ).fetchall()
     total_with_coord = conn.execute(
         "SELECT COUNT(*) FROM counties WHERE lat IS NOT NULL"
     ).fetchone()[0]
     conn.close()
 
-    tasks = [(r["code"], r["lat"], r["lng"]) for r in rows]
+    tasks = [(r["code"], r["lat"], r["lng"]) for r in rows
+             if not options.codes or r['code'] in options.codes.split(',')]
+    if options.limit:
+        tasks = tasks[:options.limit]
     print(f"待采集 {len(tasks)} 个(已有坐标 {total_with_coord}, 其余已缓存跳过)", flush=True)
     if not tasks:
         log_step("03_climate", "无待采集任务")

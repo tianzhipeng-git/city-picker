@@ -4,17 +4,26 @@
 """
 
 import statistics
-from pathlib import Path
-import sys
+import math
+from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import ORJSONResponse
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from db import get_conn  # noqa: E402
+from .db import get_conn, init_db
+from .scoring import DEFAULT_W, normalize_weights, weighted_expr as _weighted_expr
+from .sources import router as sources_router, county_evidence
 
-app = FastAPI(title="养老躺平城市选择器 API", default_response_class=ORJSONResponse)
+
+@asynccontextmanager
+async def lifespan(app):
+    init_db()
+    yield
+
+
+app = FastAPI(title="栖居 · 县域生活探索 API", default_response_class=ORJSONResponse, lifespan=lifespan)
+app.include_router(sources_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -30,29 +39,51 @@ METRICS = {
     "score_winter", "score_summer", "score_comfort", "score_scale", "lying_index",
     "hospitals", "rail_stations", "nearest_airport_km", "attractions",
     "chain_stores", "gdp_pc_city", "gdp_county",
+    "eq_count_50y", "eq_max_magnitude", "airport_distance_km",
+    "heatwave_days", "heavy_rain_days", "dry_spell_days",
+    # 地理地形
+    "elevation_m", "relief_5km_m",
+    # 空气与温湿气候
+    "pm25_chap", "pm25_annual", "aqi_good_days", "aqi_good_pct", "cnemc_station_dist_km",
+    "humidity_annual", "humidity_jan", "humidity_jul", "muggy_days", "damp_cold_days",
+    "precip_days_station", "heatwave_days_station", "heavy_rain_days_station",
+    "dry_spell_days_station", "humidity_station", "wmo_station_dist_km",
+    # 房价、七普与社会经济
+    "housing_price_county", "new_housing_price_county", "housing_price_city",
+    "pop_census7", "pop_resident_wan", "aging_rate_65_county", "aging_rate_65_city",
+    "urban_rate_county", "urban_rate_city", "gdp_pc_county",
+    "disp_income_urban_county", "fiscal_rev_county", "deposit_county",
+    "hospital_beds_county", "ntl_dn_city",
+    # 铁路与医疗
+    "rail_distance_km", "hsr_distance_km", "tertiary_hospitals", "tertiary_hospital_km",
+    # 灾害与文旅饮食
+    "typhoon_count_50y", "typhoon_max_wind_ms", "seismic_intensity", "seismic_pga",
+    "scenic_5a", "scenic_4a_plus", "scenic_a_count",
+    "heritage_count", "food_heritage_count", "gi_products", "traditional_villages",
 }
 LIST_FIELDS = (
-    "code, name, type, province_name, city_name, lat, lng, population, "
-    "temp_annual, temp_jan, temp_jul, precip_annual, sunshine_hours, "
+    "code, name, type, province_name, city_name, lat, lng, coord_scope, "
+    "elevation_m, relief_5km_m, population, area_km2, pop_density, "
+    "temp_annual, temp_jan, temp_jul, precip_annual, precip_days, sunshine_hours, "
     "comfort_days, hot_days, cold_days, score_winter, score_summer, "
     "score_comfort, score_scale, lying_index, "
     "hospitals, rail_stations, nearest_airport_km, attractions, "
-    "chain_stores, gdp_pc_city"
+    "chain_stores, gdp_pc_city, climate_source, climate_period, eq_count_50y, "
+    "eq_max_magnitude, airport_distance_km, airport_name, "
+    "heatwave_days, heavy_rain_days, dry_spell_days, "
+    "pm25_chap, pm25_annual, aqi_good_days, aqi_good_pct, cnemc_station_dist_km, "
+    "humidity_annual, humidity_jan, humidity_jul, muggy_days, damp_cold_days, "
+    "housing_price_county, new_housing_price_county, housing_price_city, "
+    "pop_census7, pop_resident_wan, aging_rate_65_county, aging_rate_65_city, "
+    "urban_rate_county, urban_rate_city, gdp_county, gdp_pc_county, "
+    "disp_income_urban_county, fiscal_rev_county, deposit_county, "
+    "hospital_beds_county, ntl_dn_city, "
+    "rail_distance_km, nearest_rail_name, hsr_distance_km, nearest_hsr_name, "
+    "tertiary_hospitals, tertiary_hospital_km, nearest_tertiary_hospital, "
+    "typhoon_count_50y, typhoon_max_wind_ms, seismic_intensity, seismic_pga, "
+    "scenic_5a, scenic_4a_plus, scenic_a_count, "
+    "heritage_count, food_heritage_count, gi_products, traditional_villages"
 )
-DEFAULT_W = {"w_winter": 0.30, "w_summer": 0.30, "w_comfort": 0.25, "w_scale": 0.15}
-
-
-def _weighted_expr(w: dict[str, float]) -> str:
-    parts = []
-    for key, col in [
-        ("w_winter", "score_winter"), ("w_summer", "score_summer"),
-        ("w_comfort", "score_comfort"), ("w_scale", "COALESCE(score_scale,0)"),
-    ]:
-        if w[key] > 0:
-            parts.append(f"{w[key]}*{col}")
-    return " + ".join(parts) if parts else "lying_index"
-
-
 @app.get("/api/meta")
 def meta():
     conn = get_conn()
@@ -76,7 +107,10 @@ def meta():
 def list_counties(request: Request):
     """列表接口. 支持动态范围筛选: 任意指标可传 {metric}_min / {metric}_max,
     如 temp_jan_min=10&precip_annual_max=1500; 排序支持自定义权重指数."""
-    p = request.query_params
+    return query_counties(request.query_params)
+
+
+def query_counties(p, points=False):
     q = p.get("q", "")
     province = p.get("province")
     ctype = p.get("type")
@@ -84,18 +118,20 @@ def list_counties(request: Request):
     order = p.get("order", "desc")
     try:
         page = max(1, int(p.get("page", 1)))
+        if page > 1_000_000:
+            raise ValueError()
         page_size = min(500, max(1, int(p.get("page_size", 50))))
     except ValueError:
-        raise HTTPException(400, "page/page_size 必须是整数")
+        raise HTTPException(400, "page/page_size 必须是整数，page 不超过 1000000")
     try:
-        w = {k: float(p.get(k, DEFAULT_W[k])) for k in DEFAULT_W}
-    except ValueError:
-        raise HTTPException(400, "权重必须是数值")
+        w = normalize_weights({k: float(p.get(k, DEFAULT_W[k])) for k in DEFAULT_W})
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
 
-    where, args = ["lying_index IS NOT NULL"], []
+    where, args = ["1=1"], []
     if q:
-        where.append("name LIKE ?")
-        args.append(f"%{q}%")
+        where.append("(name LIKE ? OR city_name LIKE ? OR province_name LIKE ? OR code = ?)")
+        args.extend([f"%{q}%"] * 3 + [q])
     if province:
         where.append("province_name = ?")
         args.append(province)
@@ -110,14 +146,15 @@ def list_counties(request: Request):
             raise HTTPException(400, f"不支持的筛选指标: {metric}")
         try:
             num = float(val)
+            if not math.isfinite(num):
+                raise ValueError()
         except ValueError:
             raise HTTPException(400, f"{key} 必须是数值")
         where.append(f"{metric} {'>=' if key.endswith('_min') else '<='} ?")
         args.append(num)
 
     # 排序列: 预计算指标或自定义加权指数
-    custom_w = any(abs(w[k] - DEFAULT_W[k]) > 1e-9 for k in w)
-    if sort == "weighted" or (custom_w and sort == "lying_index"):
+    if sort in ("weighted", "lying_index"):
         order_expr = f"({_weighted_expr(w)})"
     elif sort in METRICS:
         order_expr = sort
@@ -126,14 +163,21 @@ def list_counties(request: Request):
     if order not in ("asc", "desc"):
         raise HTTPException(400, "order 仅支持 asc/desc")
 
+    if points:
+        where.extend(["lat IS NOT NULL", "lng IS NOT NULL"])
     where_sql = " AND ".join(where)
     conn = get_conn()
     total = conn.execute(
         f"SELECT COUNT(*) FROM counties WHERE {where_sql}", args).fetchone()[0]
+    if points:
+        rows = conn.execute(
+            f"SELECT code,name,lat,lng,({_weighted_expr(w)}) AS lying_index FROM counties WHERE {where_sql}", args).fetchall()
+        conn.close()
+        return {"points": [dict(r) for r in rows]}
     rows = conn.execute(
         f"SELECT {LIST_FIELDS}, ({_weighted_expr(w)}) AS weighted_index "
         f"FROM counties WHERE {where_sql} "
-        f"ORDER BY {order_expr} {order} LIMIT ? OFFSET ?",
+        f"ORDER BY {order_expr} {order} NULLS LAST, code ASC LIMIT ? OFFSET ?",
         args + [page_size, (page - 1) * page_size],
     ).fetchall()
     conn.close()
@@ -145,15 +189,8 @@ def list_counties(request: Request):
 
 
 @app.get("/api/counties/points")
-def county_points():
-    """地图散点用的轻量接口."""
-    conn = get_conn()
-    rows = conn.execute(
-        "SELECT code, name, lat, lng, lying_index FROM counties "
-        "WHERE lat IS NOT NULL"
-    ).fetchall()
-    conn.close()
-    return {"points": [dict(r) for r in rows]}
+def county_points(request: Request):
+    return query_counties(request.query_params, points=True)
 
 
 @app.get("/api/counties/{code}")
@@ -168,7 +205,7 @@ def county_detail(code: str):
         (code,),
     ).fetchall()
     conn.close()
-    return {**dict(row), "monthly_climate": [dict(m) for m in monthly]}
+    return {**dict(row), "monthly_climate": [dict(m) for m in monthly], **county_evidence(code)}
 
 
 @app.get("/api/stats/distributions")

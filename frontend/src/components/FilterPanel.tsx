@@ -1,164 +1,161 @@
-import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { Field, FieldGroup, FieldLabel, FieldDescription } from "@/components/ui/field"
 import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
 import { Separator } from "@/components/ui/separator"
 import type { MetaInfo } from "@/lib/api"
-import { RANGE_FILTERS } from "@/lib/metrics"
+import { RANGE_FILTERS, type RangeFilterDef } from "@/lib/metrics"
+import { emptyFilters, type Filters } from "@/lib/filters"
 
-export interface Filters {
-  q: string
-  province: string
-  type: string
-  ranges: Record<string, number | undefined>
-  weights: { w_winter: number; w_summer: number; w_comfort: number; w_scale: number }
-}
+const LABELS = { w_winter: "冬季温暖", w_summer: "夏季凉爽", w_comfort: "全年舒适", w_scale: "适中规模" }
 
-export const DEFAULT_WEIGHTS = { w_winter: 0.3, w_summer: 0.3, w_comfort: 0.25, w_scale: 0.15 }
-
-const WEIGHT_LABELS: Record<string, string> = {
-  w_winter: "冬季温暖",
-  w_summer: "夏季凉爽",
-  w_comfort: "全年舒适",
-  w_scale: "城市规模",
-}
+const FILTER_GROUPS: { id: RangeFilterDef["group"]; title: string; defaultOpen?: boolean }[] = [
+  { id: "climate", title: "气候、空气与海拔", defaultOpen: true },
+  { id: "access", title: "高铁、机场与三甲医疗", defaultOpen: true },
+  { id: "socio", title: "房价、人口与配套" },
+  { id: "hazard", title: "灾害设防与更多气象" },
+]
 
 export default function FilterPanel({
-  meta, filters, onChange,
+  meta,
+  filters,
+  onChange,
 }: {
   meta: MetaInfo | null
   filters: Filters
   onChange: (f: Filters) => void
 }) {
   const set = (patch: Partial<Filters>) => onChange({ ...filters, ...patch })
-  const [qDraft, setQDraft] = useState(filters.q)
-
-  // 搜索防抖; 重置时同步清空输入框
-  useEffect(() => {
-    const t = setTimeout(() => {
-      if (qDraft !== filters.q) set({ q: qDraft })
-    }, 350)
-    return () => clearTimeout(t)
-  }, [qDraft]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setQDraft(filters.q) }, [filters.q])
+  const weightSum = Object.values(filters.weights).reduce((a, b) => a + b, 0)
 
   return (
-    <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3">
-        <div className="col-span-2">
-          <Label className="text-xs text-muted-foreground">搜索县/市/区名称</Label>
-          <Input
-            className="mt-1"
-            placeholder="如: 大理、腾冲…"
-            value={qDraft}
-            onChange={(e) => setQDraft(e.target.value)}
-          />
-        </div>
-        <div>
-          <Label className="text-xs text-muted-foreground">省份</Label>
-          <Select
-            value={filters.province || "all"}
-            onValueChange={(v) => set({ province: v === "all" ? "" : v })}
-          >
-            <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">全部省份</SelectItem>
-              {meta?.provinces.map((p) => (
-                <SelectItem key={p} value={p}>{p}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label className="text-xs text-muted-foreground">类型</Label>
-          <Select
-            value={filters.type || "all"}
-            onValueChange={(v) => set({ type: v === "all" ? "" : v })}
-          >
-            <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">全部类型</SelectItem>
-              {meta?.types.map((t) => (
-                <SelectItem key={t} value={t}>{t}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+    <div className="flex flex-col gap-5">
+      <div className="flex items-center justify-between">
+        <h2 className="font-semibold">你的理想生活</h2>
+        <Button variant="ghost" size="sm" onClick={() => onChange(emptyFilters())}>
+          重置
+        </Button>
       </div>
+
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor="search">目的地</FieldLabel>
+          <Input
+            id="search"
+            placeholder="搜县市、省份或区划代码"
+            value={filters.q}
+            onChange={(e) => set({ q: e.target.value })}
+          />
+        </Field>
+        {(["province", "type"] as const).map((key) => (
+          <Field key={key}>
+            <FieldLabel htmlFor={key}>{key === "province" ? "省份" : "县域类型"}</FieldLabel>
+            <Select value={filters[key] || "all"} onValueChange={(v) => set({ [key]: v === "all" ? "" : v })}>
+              <SelectTrigger id={key} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="all">{key === "province" ? "全国范围" : "全部类型"}</SelectItem>
+                  {(key === "province" ? meta?.provinces : meta?.types)?.map((v) => (
+                    <SelectItem key={v} value={v}>
+                      {v}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </Field>
+        ))}
+      </FieldGroup>
 
       <Separator />
 
-      <div className="space-y-4">
-        <div className="text-sm font-medium">硬性条件筛选</div>
-        {RANGE_FILTERS.map((def) => {
-          const val = filters.ranges[def.metric]
-          const isDefault = val === undefined
-          const display = isDefault
-            ? (def.bound === "max" ? def.max : def.min)
-            : val!
-          return (
-            <div key={def.metric}>
-              <div className="flex justify-between text-xs mb-1">
-                <span className={isDefault ? "text-muted-foreground" : "font-medium"}>
-                  {def.label}
-                </span>
-                <span className={isDefault ? "text-muted-foreground" : "font-medium"}>
-                  {isDefault ? "不限" : `${display}${def.unit}`}
-                </span>
-              </div>
+      {FILTER_GROUPS.map((grp) => {
+        const defs = RANGE_FILTERS.filter((d) => d.group === grp.id)
+        const activeCount = defs.filter((d) => filters.ranges[d.metric] !== undefined).length
+        return (
+          <details key={grp.id} open={grp.defaultOpen}>
+            <summary className="cursor-pointer font-semibold mb-4 flex items-center justify-between">
+              <span>{grp.title}</span>
+              {activeCount > 0 && <Badge variant="secondary">{activeCount}</Badge>}
+            </summary>
+            <FieldGroup>{defs.map((def) => renderRange(def))}</FieldGroup>
+          </details>
+        )
+      })}
+
+      <Separator />
+
+      <details>
+        <summary className="cursor-pointer font-semibold mb-4">调整匹配偏好</summary>
+        <FieldGroup>
+          {(Object.keys(LABELS) as (keyof typeof LABELS)[]).map((k) => (
+            <Field key={k}>
+              <FieldLabel htmlFor={k} className="justify-between">
+                {LABELS[k]}
+                <span>{Math.round((filters.weights[k] / weightSum) * 100)}%</span>
+              </FieldLabel>
               <Slider
-                min={def.min} max={def.max} step={def.step}
-                value={[display]}
+                id={k}
+                aria-label={LABELS[k]}
+                min={0}
+                max={1}
+                step={0.05}
+                value={[filters.weights[k]]}
                 onValueChange={([v]) => {
-                  const ranges = { ...filters.ranges }
-                  // 拉到端点视为取消该条件
-                  if ((def.bound === "min" && v === def.min) ||
-                      (def.bound === "max" && v === def.max)) {
-                    delete ranges[def.metric]
-                  } else {
-                    ranges[def.metric] = v
-                  }
-                  set({ ranges })
+                  const weights = { ...filters.weights, [k]: v }
+                  if (Object.values(weights).some((n) => n > 0)) set({ weights })
                 }}
               />
-              {def.hint && <p className="text-[11px] text-muted-foreground mt-0.5">{def.hint}</p>}
-            </div>
-          )
-        })}
-      </div>
+            </Field>
+          ))}
+          <FieldDescription>
+            权重自动归一；缺失维度不当作零分，其余维度重新分配权重。医疗与灾害不参与此分数。
+          </FieldDescription>
+        </FieldGroup>
+      </details>
 
-      <Separator />
-
-      <div className="space-y-4">
-        <div className="text-sm font-medium">躺平指数权重</div>
-        {(Object.keys(WEIGHT_LABELS) as (keyof typeof filters.weights)[]).map((k) => (
-          <div key={k}>
-            <div className="flex justify-between text-xs mb-1">
-              <span>{WEIGHT_LABELS[k]}</span>
-              <span className="text-muted-foreground">{Math.round(filters.weights[k] * 100)}%</span>
-            </div>
-            <Slider
-              min={0} max={1} step={0.05}
-              value={[filters.weights[k]]}
-              onValueChange={([v]) =>
-                set({ weights: { ...filters.weights, [k]: v } })}
-            />
-          </div>
-        ))}
-      </div>
-
-      <Button
-        variant="outline" className="w-full"
-        onClick={() => onChange({
-          q: "", province: "", type: "", ranges: {}, weights: { ...DEFAULT_WEIGHTS },
-        })}
-      >
-        重置全部筛选
-      </Button>
+      <p className="text-xs leading-5 text-muted-foreground">
+        设置硬性条件后，该指标缺失的县域会被排除。距离指标均为球面直线距离。
+      </p>
     </div>
   )
+
+  function renderRange(def: RangeFilterDef) {
+    const value = filters.ranges[def.metric]
+    const fallback = def.bound === "max" ? def.max : def.min
+    return (
+      <Field key={def.metric}>
+        <FieldLabel htmlFor={def.metric} className="justify-between">
+          {def.label}
+          <span>{value === undefined ? "不限" : `${value.toLocaleString("zh-CN")}${def.unit}`}</span>
+        </FieldLabel>
+        <Slider
+          id={def.metric}
+          aria-label={def.label}
+          min={def.min}
+          max={def.max}
+          step={def.step}
+          value={[value ?? fallback]}
+          onValueChange={([v]) => {
+            const ranges = { ...filters.ranges }
+            if (v === fallback) delete ranges[def.metric]
+            else ranges[def.metric] = v
+            set({ ranges })
+          }}
+        />
+        {def.hint && <FieldDescription>{def.hint}</FieldDescription>}
+      </Field>
+    )
+  }
 }
