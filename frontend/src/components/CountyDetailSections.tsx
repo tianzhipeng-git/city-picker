@@ -15,7 +15,8 @@ import {
 } from "recharts"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import type { CountyDetail as Detail, Observation } from "@/lib/api"
+import type { CountyDetail as Detail, MetricRankTier, Observation } from "@/lib/api"
+import { METRIC_RANK_LABELS } from "@/lib/metricPercentiles"
 import { METRICS, fmtMetric } from "@/lib/metrics"
 
 const DETAIL_SECTIONS: { title: string; note?: string; keys: string[] }[] = [
@@ -249,18 +250,48 @@ export function MiniLocationCard({
   )
 }
 
+const RANK_TIER_STYLES: Record<MetricRankTier, string> = {
+  top1: "bg-emerald-500/15 text-emerald-800 border border-emerald-500/30 dark:text-emerald-300",
+  top3: "bg-emerald-500/15 text-emerald-800 border border-emerald-500/30 dark:text-emerald-300",
+  top5: "bg-emerald-500/15 text-emerald-800 border border-emerald-500/30 dark:text-emerald-300",
+  top10: "bg-primary/10 text-primary",
+  top20: "bg-primary/10 text-primary",
+  below_median: "bg-muted text-muted-foreground",
+}
+
+export function MetricRankBadge({ tier }: { tier?: MetricRankTier }) {
+  if (!tier) return null
+  const label = METRIC_RANK_LABELS[tier]
+  const tip = tier === "below_median" ? "该项优劣排序弱于全国同口径中位水平" : `全国同口径优向排位 ${label}`
+  return (
+    <span
+      title={tip}
+      className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-none whitespace-nowrap shrink-0 tabular-nums ${RANK_TIER_STYLES[tier]}`}
+    >
+      {label}
+    </span>
+  )
+}
+
 export function AccessAndMedicalCard({ detail }: { detail: Detail }) {
-  const rows: [string, string, boolean?][] = [
-    ["最近高铁 / 动车站", fmtDistWithName(detail.hsr_distance_km, detail.nearest_hsr_name)],
-    ["最近普速 / 客运火车站", fmtDistWithName(detail.rail_distance_km, detail.nearest_rail_name)],
-    ["最近民航航班机场", fmtDistWithName(detail.airport_distance_km, detail.airport_name)],
-    [
-      "本县核验三甲医院数",
-      detail.tertiary_hospitals == null || Number.isNaN(detail.tertiary_hospitals)
-        ? "待核验(市辖区)"
-        : `${detail.tertiary_hospitals} 家`,
-    ],
-    ["最近核验三甲医院", fmtDistWithName(detail.tertiary_hospital_km, detail.nearest_tertiary_hospital), true],
+  const rows: { key: string; label: string; value: string; span2?: boolean }[] = [
+    { key: "hsr_distance_km", label: "最近高铁 / 动车站", value: fmtDistWithName(detail.hsr_distance_km, detail.nearest_hsr_name) },
+    { key: "rail_distance_km", label: "最近普速 / 客运火车站", value: fmtDistWithName(detail.rail_distance_km, detail.nearest_rail_name) },
+    { key: "airport_distance_km", label: "最近民航航班机场", value: fmtDistWithName(detail.airport_distance_km, detail.airport_name) },
+    {
+      key: "tertiary_hospitals",
+      label: "本县核验三甲医院数",
+      value:
+        detail.tertiary_hospitals == null || Number.isNaN(detail.tertiary_hospitals)
+          ? "待核验(市辖区)"
+          : `${detail.tertiary_hospitals} 家`,
+    },
+    {
+      key: "tertiary_hospital_km",
+      label: "最近核验三甲医院",
+      value: fmtDistWithName(detail.tertiary_hospital_km, detail.nearest_tertiary_hospital),
+      span2: true,
+    },
   ]
   return (
     <section className="rounded-xl border bg-card p-3.5 sm:p-4 flex flex-col gap-3 min-w-0">
@@ -274,13 +305,16 @@ export function AccessAndMedicalCard({ detail }: { detail: Detail }) {
         </p>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-sm">
-        {rows.map(([lbl, val, span2]) => (
+        {rows.map((r) => (
           <div
-            key={lbl}
-            className={`flex items-baseline justify-between gap-3 border-b border-border/50 py-1.5 last:border-0 min-w-0 ${span2 ? "sm:col-span-2" : ""}`}
+            key={r.key}
+            className={`flex items-baseline justify-between gap-2.5 border-b border-border/50 py-1.5 last:border-0 min-w-0 ${r.span2 ? "sm:col-span-2" : ""}`}
           >
-            <span className="text-muted-foreground shrink-0 text-xs sm:text-sm">{lbl}</span>
-            <span className="tabular-nums font-medium text-right break-words min-w-0">{val}</span>
+            <span className="text-muted-foreground shrink-0 text-xs sm:text-sm">{r.label}</span>
+            <span className="inline-flex flex-wrap items-center justify-end gap-1.5 tabular-nums font-medium text-right break-words min-w-0">
+              <MetricRankBadge tier={detail.metric_ranks?.[r.key]} />
+              <span className="min-w-0 break-words">{r.value}</span>
+            </span>
           </div>
         ))}
       </div>
@@ -308,14 +342,18 @@ export function MetricCategoryCards({ detail, isPage }: { detail: Detail; isPage
               const raw = (detail as unknown as Record<string, number | null | undefined>)[k]
               const formatted = fmtMetric(k, raw)
               const showUnit = raw != null && !Number.isNaN(raw) && Boolean(METRICS[k]?.unit) && formatted !== "未收录" && formatted !== "—"
+              const label = METRICS[k]?.label || k
               return (
-                <div key={k} className="flex items-baseline justify-between gap-2 border-b border-border/50 py-1.5 text-sm min-w-0">
-                  <span className="text-muted-foreground text-xs min-w-0 truncate">{METRICS[k]?.label || k}</span>
-                  <span className="tabular-nums font-medium text-right shrink-0">
-                    {formatted}
-                    {showUnit && (
-                      <span className="text-xs font-normal text-muted-foreground ml-0.5">{METRICS[k].unit}</span>
-                    )}
+                <div key={k} className="flex items-center justify-between gap-2 border-b border-border/50 py-1.5 text-sm min-w-0">
+                  <span className="text-muted-foreground text-xs min-w-0 truncate" title={label}>{label}</span>
+                  <span className="inline-flex items-center justify-end gap-1.5 shrink-0">
+                    <MetricRankBadge tier={detail.metric_ranks?.[k]} />
+                    <span className="tabular-nums font-medium text-right">
+                      {formatted}
+                      {showUnit && (
+                        <span className="text-xs font-normal text-muted-foreground ml-0.5">{METRICS[k].unit}</span>
+                      )}
+                    </span>
                   </span>
                 </div>
               )

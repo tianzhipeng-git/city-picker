@@ -7,18 +7,19 @@ import {
   ArrowLeft,
   Plus,
   Check,
-  Share2,
   X,
 } from "lucide-react"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { fetchDetail, type ClusterSummary, type CountyDetail as Detail, type CountyItem } from "@/lib/api"
 import { CLIMATE_MODES, type ClimateMode, type Weights } from "@/lib/filters"
 import { matchScore } from "@/lib/preferences"
-import { SIX_DIMENSIONS, climateScoreByMode, clusterColor, fmtMetric, scoreColor } from "@/lib/metrics"
+import { clusterColor, fmtMetric, scoreColor } from "@/lib/metrics"
+import SixDimensionRadar from "@/components/SixDimensionRadar"
+import { SharePosterButton } from "@/components/ShareCardDialog"
+import { useDocumentSeo } from "@/components/SeoGuideSection"
 import SimilarCounties from "@/components/SimilarCounties"
 import {
   AccessAndMedicalCard,
@@ -39,6 +40,7 @@ export function CountyDetail({
   mode = "drawer",
   weights,
   climateMode = "all",
+  personaLabel,
   clusters,
   comparedCodes = [],
   compareFull = false,
@@ -53,6 +55,7 @@ export function CountyDetail({
   mode?: "drawer" | "page"
   weights?: Weights
   climateMode?: ClimateMode
+  personaLabel?: string
   clusters?: ClusterSummary[]
   comparedCodes?: string[]
   compareFull?: boolean
@@ -65,11 +68,12 @@ export function CountyDetail({
 }) {
   const [state, setState] = useState<{ code: string; detail?: Detail; error?: string } | null>(null)
   const [retry, setRetry] = useState(0)
-  const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle")
   const contentRef = useRef<HTMLDivElement>(null)
   const detail = state?.code === code ? (state.detail ?? null) : null
   const error = state?.code === code ? (state.error ?? "") : ""
   const isPage = mode === "page"
+
+  useDocumentSeo({ county: detail, disabled: !code || !detail })
 
   useEffect(() => {
     if (!code) return
@@ -110,37 +114,7 @@ export function CountyDetail({
             )}
           </div>
         </div>
-        <div className="flex flex-col gap-2.5">
-          {SIX_DIMENSIONS.map((dim) => {
-            const v =
-              dim.scoreKey === "score_climate"
-                ? climateScoreByMode(d, climateMode)
-                : (d[dim.scoreKey] as number | null)
-            const label = dim.scoreKey === "score_climate" ? `气候体感(${modeLabel.slice(0, 2)})` : dim.label
-            return (
-              <Tooltip key={dim.scoreKey}>
-                <TooltipTrigger asChild>
-                  <div
-                    tabIndex={0}
-                    className="flex items-center gap-2 sm:gap-3 text-sm cursor-help rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <span className="w-28 sm:w-32 text-muted-foreground shrink-0 text-xs sm:text-sm truncate">{label}</span>
-                    <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
-                      <div
-                        className="h-full rounded-full"
-                        style={{ width: `${Math.max(0, Math.min(100, v ?? 0))}%`, background: scoreColor(v) }}
-                      />
-                    </div>
-                    <span className="w-9 sm:w-10 text-right font-medium tabular-nums shrink-0">{fmtMetric(dim.scoreKey, v)}</span>
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent side="top" className="max-w-xs leading-5">
-                  {dim.hint}
-                </TooltipContent>
-              </Tooltip>
-            )
-          })}
-        </div>
+        <SixDimensionRadar detail={d} climateMode={climateMode} modeLabel={modeLabel} />
       </section>
 
       <section className="rounded-xl border bg-muted/30 p-3.5 text-xs leading-5 text-muted-foreground flex flex-col gap-1.5">
@@ -240,22 +214,14 @@ export function CountyDetail({
                 {isCompared ? "已在对比清单" : "加入对比"}
               </Button>
             )}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(location.href)
-                  setCopyState("copied")
-                } catch {
-                  setCopyState("error")
-                }
-                setTimeout(() => setCopyState("idle"), 2200)
-              }}
-            >
-              <Share2 data-icon="inline-start" aria-hidden="true" />
-              {copyState === "copied" ? "已复制页面链接" : copyState === "error" ? "请复制地址栏链接" : "分享此城页面"}
-            </Button>
+            {detail && (
+              <SharePosterButton
+                payload={{ kind: "county", detail, currentScore, personaLabel, climateMode, shareUrl: "" }}
+                label="带图分享此城"
+                size="sm"
+                variant="outline"
+              />
+            )}
             {onExitFullPage && (
               <Button size="sm" variant="ghost" onClick={onExitFullPage}>
                 <Minimize2 data-icon="inline-start" aria-hidden="true" />
@@ -373,6 +339,14 @@ export function CountyDetail({
                 {isCompared ? <Check data-icon="inline-start" aria-hidden="true" /> : <Plus data-icon="inline-start" aria-hidden="true" />}
                 {isCompared ? "已对比" : "加入对比"}
               </Button>
+            )}
+            {detail && (
+              <SharePosterButton
+                payload={{ kind: "county", detail, currentScore, personaLabel, climateMode, shareUrl: "" }}
+                label="分享海报"
+                size="xs"
+                variant="outline"
+              />
             )}
             {onOpenFullPage && (
               <Button size="xs" variant="outline" onClick={onOpenFullPage}>

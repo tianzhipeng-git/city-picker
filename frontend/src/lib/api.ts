@@ -1,5 +1,6 @@
 // 纯静态数据包客户端与类型定义
 import type { ClimateMode } from "./filters.ts"
+import { computeCountyMetricRanks, type MetricRankTier } from "./metricPercentiles.ts"
 import {
   ApiError,
   buildCountyDetail,
@@ -12,7 +13,7 @@ import {
   type CountyDetailPayload,
 } from "./staticDb.ts"
 
-export { ApiError }
+export { ApiError, type MetricRankTier }
 
 export interface CountyItem {
   code: string
@@ -174,6 +175,7 @@ export interface CountyDetail extends CountyItem {
   monthly_climate: { month: number; temp: number; precip: number }[]
   similar_climate: SimilarCountyItem[]
   similar_alt: SimilarCountyItem[]
+  metric_ranks?: Record<string, MetricRankTier>
 }
 
 export interface MetaInfo {
@@ -448,7 +450,10 @@ export async function fetchDetail(code: string, signal?: AbortSignal): Promise<C
   }
   const detailJson = await withAbortSignal(loadDetailPayload(code), signal)
   throwIfAborted(signal)
-  return buildCountyDetail(base, detailJson, sourcesResp.items)
+  return {
+    ...buildCountyDetail(base, detailJson, sourcesResp.items),
+    metric_ranks: computeCountyMetricRanks(store, base),
+  }
 }
 
 export async function fetchMeta(signal?: AbortSignal): Promise<MetaInfo> {

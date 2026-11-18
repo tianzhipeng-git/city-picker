@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react"
-import { SlidersHorizontal, Share2 } from "lucide-react"
+import { SlidersHorizontal } from "lucide-react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -12,6 +12,8 @@ import { AppFooter, AppHeader, CompareDock, HeroBanner } from "@/components/AppH
 import { ErrorBoundary } from "@/components/ErrorBoundary"
 import FilterPanel from "@/components/FilterPanel"
 import CountyCards from "@/components/CountyCards"
+import { SharePosterButton } from "@/components/ShareCardDialog"
+import { SeoGuideSection, useDocumentSeo } from "@/components/SeoGuideSection"
 import { CLIMATE_MODES, PERSONAS, emptyFilters, type Filters } from "@/lib/filters"
 import { fetchDetail, fetchMeta, type CountyItem, type MetaInfo } from "@/lib/api"
 import { SORT_OPTIONS } from "@/lib/metrics"
@@ -65,7 +67,6 @@ export default function App() {
   const [compare, setCompare] = useState<CountyItem[]>([])
   const [compareHydrating, setCompareHydrating] = useState(() => readInitialCompareCodes().length > 0)
   const [compareOpen, setCompareOpen] = useState(false)
-  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle")
   const [tab, setTab] = useState(initialRoute.tab ?? "rank")
   const [mapFocus, setMapFocus] = useState<MapFocusPoint | null>(null)
 
@@ -212,10 +213,25 @@ export default function App() {
     filters.cluster_id !== null
       ? meta?.clusters?.find((c) => c.cluster_id === filters.cluster_id)?.cluster_name || `原型#${filters.cluster_id}`
       : ""
-  const hasHardFilters = Boolean(
-    filters.q || filters.province || filters.type || filters.cluster_id !== null || filters.pareto_only || Object.keys(filters.ranges).length > 0,
-  )
+  const filterSummary =
+    [
+      filters.q,
+      filters.province,
+      filters.type,
+      activeClusterName,
+      filters.pareto_only ? "★ 帕累托前沿" : "",
+      Object.keys(filters.ranges).length > 0 ? `${Object.keys(filters.ranges).length} 项数值条件` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ") || undefined
+  const hasHardFilters = Boolean(filterSummary)
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+
+  useDocumentSeo({
+    isCompare: pageView?.kind === "compare",
+    personaLabel: activePersonaLabel,
+    disabled: pageView?.kind === "detail" || Boolean(detailCode),
+  })
 
   return (
     <TooltipProvider delayDuration={200}>
@@ -240,6 +256,7 @@ export default function App() {
                   mode="page"
                   weights={filters.weights}
                   climateMode={filters.climate_mode}
+                  personaLabel={activePersonaLabel}
                   clusters={meta?.clusters}
                   comparedCodes={compare.map((v) => v.code)}
                   compareFull={compare.length >= 4}
@@ -287,22 +304,22 @@ export default function App() {
                     <TabsTrigger value="stats">原型与分布</TabsTrigger>
                     <TabsTrigger value="sources">数据来源</TabsTrigger>
                   </TabsList>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(location.href)
-                        setCopyStatus("copied")
-                      } catch {
-                        setCopyStatus("failed")
-                      }
-                      setTimeout(() => setCopyStatus("idle"), 2200)
+                  <SharePosterButton
+                    payload={{
+                      kind: "ranking",
+                      personaLabel: activePersonaLabel,
+                      climateLabel: activeClimateLabel,
+                      filterSummary,
+                      total,
+                      items,
+                      climateMode: filters.climate_mode,
+                      shareUrl: "",
                     }}
-                  >
-                    <Share2 data-icon="inline-start" />
-                    {copyStatus === "copied" ? "已复制链接" : copyStatus === "failed" ? "请复制地址栏链接" : "分享偏好"}
-                  </Button>
+                    label="带图分享偏好"
+                    size="sm"
+                    variant="outline"
+                    disabled={loading || items.length === 0}
+                  />
                 </div>
 
                 <TabsContent value="rank">
@@ -387,13 +404,7 @@ export default function App() {
 
                       {hasHardFilters && (
                         <div className="flex gap-2 flex-wrap mb-4 items-center">
-                          <Badge variant="secondary">
-                            {[
-                              filters.q, filters.province, filters.type, activeClusterName,
-                              filters.pareto_only ? "★ 帕累托前沿" : "",
-                              Object.keys(filters.ranges).length > 0 ? `${Object.keys(filters.ranges).length} 项数值条件` : "",
-                            ].filter(Boolean).join(" · ")}
-                          </Badge>
+                          <Badge variant="secondary">{filterSummary}</Badge>
                           <Button size="sm" variant="ghost" onClick={() => changeFilters(emptyFilters())}>清除筛选</Button>
                         </div>
                       )}
@@ -430,6 +441,17 @@ export default function App() {
                       </div>
                     </section>
                   </div>
+
+                  <SeoGuideSection
+                    meta={meta}
+                    onSelectPersona={(id) => {
+                      const p = PERSONAS.find((x) => x.id === id)
+                      if (p) {
+                        changeFilters({ ...filters, weights: { ...p.weights }, climate_mode: p.climate_mode, persona: p.id })
+                        window.scrollTo({ top: 0, behavior: "smooth" })
+                      }
+                    }}
+                  />
                 </TabsContent>
 
                 <TabsContent value="map">
@@ -500,6 +522,7 @@ export default function App() {
                 mode="drawer"
                 weights={filters.weights}
                 climateMode={filters.climate_mode}
+                personaLabel={activePersonaLabel}
                 clusters={meta?.clusters}
                 comparedCodes={compare.map((v) => v.code)}
                 compareFull={compare.length >= 4}

@@ -22,10 +22,10 @@ export function AppHeader({
       >
         <Compass size={28} />
         <strong>栖居</strong>
-        <span>找到生活的另一种可能</span>
+        <span>养老与躺平小城探索</span>
       </a>
       <div className="flex items-center gap-3">
-        <Badge variant="outline">县域生活探索计划</Badge>
+        <Badge variant="outline">县域六维评分计划</Badge>
         <Button variant="ghost" size="sm" onClick={onNavigateSources}>
           数据说明 <ArrowRight data-icon="inline-end" />
         </Button>
@@ -38,29 +38,29 @@ export function HeroBanner({ meta }: { meta: MetaInfo | null }) {
   return (
     <section className="hero">
       <div className="hero-copy">
-        <p className="eyebrow">A PLACE TO CALL YOUR OWN</p>
+        <p className="eyebrow">A PLACE TO CALL YOUR OWN · 养老与躺平小城选择器</p>
         <h1>
           换一种节奏，
           <br />
           找一座<span>心安的小城。</span>
         </h1>
         <p className="hero-description">
-          从温湿体感、三甲医疗、高铁联通到居住性价比与地方风物。
+          面向养老康养、低成本躺平与避寒避暑旅居，汇集温湿体感、三甲医疗、高铁联通、居住房价与地方风物。
           <br />
-          用可溯源的公开数据与客观聚类，靠近适合你的县域日常。
+          基于可溯源公开数据、五大默认生活画像与六维城市评分，靠近适合你的宜居县域日常。
         </p>
         <div className="hero-stats">
           <div>
-            <strong>{meta?.total.toLocaleString() ?? "—"}</strong>
-            <span>个县级目的地</span>
+            <strong>{meta?.total.toLocaleString() ?? "2,978"}</strong>
+            <span>个县域宜居目的地</span>
           </div>
           <div>
             <strong>6 维</strong>
-            <span>正交生活评分</span>
+            <span>正交养老与躺平评分</span>
           </div>
           <div>
-            <strong>{meta?.pareto_count ?? 7}</strong>
-            <span>{meta?.pareto_count != null ? "个帕累托前沿县" : "类生活方式原型"}</span>
+            <strong>{meta?.pareto_count ?? 501}</strong>
+            <span>{meta?.pareto_count != null ? "个帕累托前沿小城" : "类客观生活原型"}</span>
           </div>
         </div>
       </div>
@@ -120,8 +120,8 @@ export function CompareDock({
 export function AppFooter() {
   return (
     <footer className="site-footer">
-      <span>栖居 / 留一点时间，寻找喜欢的生活。</span>
-      <span>公开数据辅助初筛 · 实地体验才能了解日常</span>
+      <span>栖居 · 养老城市选择器与躺平小城六维评分 / 留一点时间，寻找喜欢的生活。</span>
+      <span>覆盖养老康养、低成本躺平与避寒避暑旅居 · 公开数据辅助初筛，实地体验方知日常</span>
     </footer>
   )
 }

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://city-picker.anyfile.top/sitemap.xml
