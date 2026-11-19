@@ -401,6 +401,17 @@ export function queryCountiesList(store: CountiesStore, q: ParsedCountyQuery): L
   }
 }
 
+export function queryAllScoredCounties(
+  store: CountiesStore,
+  q: ParsedCountyQuery,
+): CountyItem[] {
+  const filtered = filterCountyRows(store.rows, q)
+  return filtered.map((row) => ({
+    ...(row as unknown as CountyItem),
+    weighted_index: computeWeightedIndex(row, q.weights, q.climateMode),
+  }))
+}
+
 export function queryCountyPoints(
   store: CountiesStore,
   q: ParsedCountyQuery,

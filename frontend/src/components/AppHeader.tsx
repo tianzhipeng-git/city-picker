@@ -1,4 +1,4 @@
-import { ArrowRight, Compass, Maximize2, X } from "lucide-react"
+import { ArrowRight, Compass, Dices, Maximize2, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import type { CountyItem, MetaInfo } from "@/lib/api"
@@ -34,7 +34,13 @@ export function AppHeader({
   )
 }
 
-export function HeroBanner({ meta }: { meta: MetaInfo | null }) {
+export function HeroBanner({
+  meta,
+  onOpenRandomDraw,
+}: {
+  meta: MetaInfo | null
+  onOpenRandomDraw: () => void
+}) {
   return (
     <section className="hero">
       <div className="hero-copy">
@@ -62,6 +68,13 @@ export function HeroBanner({ meta }: { meta: MetaInfo | null }) {
             <strong>{meta?.pareto_count ?? 501}</strong>
             <span>{meta?.pareto_count != null ? "个帕累托前沿小城" : "类客观生活原型"}</span>
           </div>
+        </div>
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <Button onClick={onOpenRandomDraw} className="gap-2 rounded-full px-5 shadow-sm">
+            <Dices className="size-4" aria-hidden="true" />
+            摇一签 · 随机偶遇一城
+          </Button>
+          <span className="text-[11px] text-muted-foreground">拿不定主意？把下一站交给缘分</span>
         </div>
       </div>
       <div className="hero-art" aria-hidden="true">

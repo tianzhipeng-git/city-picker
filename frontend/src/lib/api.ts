@@ -6,6 +6,7 @@ import {
   buildCountyDetail,
   decodeCountiesPayload,
   parseCountyQuery,
+  queryAllScoredCounties,
   queryCountiesList,
   queryCountyPoints,
   type ColumnarCountiesPayload,
@@ -422,6 +423,17 @@ export async function fetchCounties(
   const store = await withAbortSignal(loadCountiesStore(), signal)
   throwIfAborted(signal)
   return queryCountiesList(store, parsed)
+}
+
+export async function fetchScoredPool(
+  params: Record<string, string | number | undefined> = {},
+  signal?: AbortSignal,
+): Promise<CountyItem[]> {
+  throwIfAborted(signal)
+  const parsed = parseCountyQuery(params)
+  const store = await withAbortSignal(loadCountiesStore(), signal)
+  throwIfAborted(signal)
+  return queryAllScoredCounties(store, parsed)
 }
 
 export async function fetchPoints(

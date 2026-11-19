@@ -225,3 +225,75 @@ button:not(:disabled), summary { cursor: pointer; }
 
 .preset-group { width:100%; }
 @media(max-width:640px) { .art-caption { display:none; } }
+
+/* 栖居一签：宣纸签卡与朱红印章动效 */
+.fortune-slip {
+  position: relative;
+  border-radius: 16px;
+  border: 1px solid #dfd8c8;
+  background: linear-gradient(180deg, #fcfaf3 0%, #f6f4ea 100%);
+  padding: 20px;
+  box-shadow: inset 0 1px 0 #ffffffcc, 0 6px 20px #243c360a;
+}
+.fortune-slip-rolling {
+  border-style: dashed;
+  border-color: var(--primary);
+  background: linear-gradient(180deg, #f8faf5 0%, #eff4ec 100%);
+}
+.fortune-seal {
+  font-family: 'Songti SC', 'Noto Serif SC', serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1.5px solid currentColor;
+  transform: rotate(-5deg);
+  line-height: 1.2;
+}
+.fortune-seal-vermilion { color: #b54434; background: #b544340f; }
+.fortune-seal-jade { color: #24644f; background: #24644f0f; }
+.fortune-seal-amber { color: #a16207; background: #a162070f; }
+
+@keyframes fortune-card-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes fortune-seal-stamp {
+  from { transform: scale(1.65) rotate(-14deg); }
+  to { transform: scale(1) rotate(-5deg); }
+}
+@keyframes fortune-seal-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes fortune-shake {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-14deg); }
+  75% { transform: rotate(14deg); }
+}
+@keyframes fortune-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fortune-reveal {
+    animation: fortune-card-in 0.28s ease-out both;
+  }
+  .fortune-reveal .fortune-seal {
+    /* Fallback for older browsers without linear() */
+    animation:
+      fortune-seal-fade 0.16s ease-out 0.08s both,
+      fortune-seal-stamp 0.55s ease-out 0.08s both;
+    /* Spring overshoot only on transform, never on opacity */
+    animation-timing-function:
+      ease-out,
+      linear(0, 0.28 8%, 0.88 18%, 1.14 28%, 1.07 40%, 0.97 56%, 1.01 74%, 1);
+  }
+  .fortune-shake {
+    animation: fortune-shake 0.36s ease-in-out infinite;
+  }
+  .fortune-spin {
+    animation: fortune-spin 0.75s linear infinite;
+  }
+}

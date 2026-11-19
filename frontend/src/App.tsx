@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react"
-import { SlidersHorizontal } from "lucide-react"
+import { Dices, SlidersHorizontal } from "lucide-react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -26,6 +26,7 @@ const CompareView = lazy(() => import("@/components/CompareView"))
 const MapView = lazy(() => import("@/components/MapView"))
 const StatsView = lazy(() => import("@/components/StatsView"))
 const SourcesView = lazy(() => import("@/components/SourcesView"))
+const RandomDrawDialog = lazy(() => import("@/components/RandomDrawDialog"))
 
 const PAGE_SIZE = 12
 const WORKSPACE_TABS = ["rank", "map", "stats", "sources"] as const
@@ -67,6 +68,7 @@ export default function App() {
   const [compare, setCompare] = useState<CountyItem[]>([])
   const [compareHydrating, setCompareHydrating] = useState(() => readInitialCompareCodes().length > 0)
   const [compareOpen, setCompareOpen] = useState(false)
+  const [randomDrawOpen, setRandomDrawOpen] = useState(false)
   const [tab, setTab] = useState(initialRoute.tab ?? "rank")
   const [mapFocus, setMapFocus] = useState<MapFocusPoint | null>(null)
 
@@ -294,7 +296,7 @@ export default function App() {
             </ErrorBoundary>
           ) : (
             <>
-              <HeroBanner meta={meta} />
+              <HeroBanner meta={meta} onOpenRandomDraw={() => setRandomDrawOpen(true)} />
 
               <Tabs value={tab} onValueChange={setTab}>
                 <div className="workspace-nav">
@@ -304,22 +306,33 @@ export default function App() {
                     <TabsTrigger value="stats">原型与分布</TabsTrigger>
                     <TabsTrigger value="sources">数据来源</TabsTrigger>
                   </TabsList>
-                  <SharePosterButton
-                    payload={{
-                      kind: "ranking",
-                      personaLabel: activePersonaLabel,
-                      climateLabel: activeClimateLabel,
-                      filterSummary,
-                      total,
-                      items,
-                      climateMode: filters.climate_mode,
-                      shareUrl: "",
-                    }}
-                    label="带图分享偏好"
-                    size="sm"
-                    variant="outline"
-                    disabled={loading || items.length === 0}
-                  />
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setRandomDrawOpen(true)}
+                      className="gap-1.5"
+                    >
+                      <Dices className="size-3.5" aria-hidden="true" />
+                      栖居一签
+                    </Button>
+                    <SharePosterButton
+                      payload={{
+                        kind: "ranking",
+                        personaLabel: activePersonaLabel,
+                        climateLabel: activeClimateLabel,
+                        filterSummary,
+                        total,
+                        items,
+                        climateMode: filters.climate_mode,
+                        shareUrl: "",
+                      }}
+                      label="带图分享偏好"
+                      size="sm"
+                      variant="outline"
+                      disabled={loading || items.length === 0}
+                    />
+                  </div>
                 </div>
 
                 <TabsContent value="rank">
@@ -559,6 +572,24 @@ export default function App() {
                 onOpenFullPage={openFullCompare}
                 onClose={() => setCompareOpen(false)}
                 onRemove={toggleCompare}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        )}
+
+        {randomDrawOpen && !pageView && (
+          <ErrorBoundary key="random-draw" inline onReset={() => setRandomDrawOpen(false)}>
+            <Suspense fallback={null}>
+              <RandomDrawDialog
+                open={randomDrawOpen}
+                onOpenChange={setRandomDrawOpen}
+                filters={filters}
+                clusters={meta?.clusters}
+                comparedCodes={compare.map((v) => v.code)}
+                compareFull={compare.length >= 4}
+                onSelectDetail={setDetailCode}
+                onLocateMap={locateOnMap}
+                onToggleCompare={toggleCompare}
               />
             </Suspense>
           </ErrorBoundary>
