@@ -387,14 +387,23 @@ async def _fetch_dem_tiles(tile_queries: dict[tuple[int, int], list[tuple[str, f
             cache_file.write_text(json.dumps(cached_pts, ensure_ascii=False), encoding="utf-8")
 
 
+def _percentile(sorted_vals: list[float], q: float) -> float:
+    pos = (len(sorted_vals) - 1) * q
+    lo = int(math.floor(pos))
+    hi = min(len(sorted_vals) - 1, lo + 1)
+    return sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * (pos - lo)
+
+
 def compute_elevation_and_relief(coords: dict[str, dict]) -> dict[str, tuple[float | None, float | None]]:
     cache_file = RAW_DIR / "copernicus_dem90_points.json"
     cached_pts: dict[str, float | None] = json.loads(cache_file.read_text(encoding="utf-8")) if cache_file.exists() else {}
+    grid_offsets = [(di, dj) for di in range(-5, 6) for dj in range(-5, 6) if di * di + dj * dj <= 25 and (di or dj)]
     county_keys, tile_queries = {}, {}
     for code, item in coords.items():
         lat, lng = item["lat"], item["lng"]
-        dlat, dlng = 0.045, round(0.045 / math.cos(math.radians(lat)), 6)
-        stencil = [(lat, lng), (round(lat + dlat, 6), lng), (round(lat - dlat, 6), lng), (lat, round(lng + dlng, 6)), (lat, round(lng - dlng, 6))]
+        step_lat = 0.045 / 5.0
+        step_lng = step_lat / math.cos(math.radians(lat))
+        stencil = [(lat, lng)] + [(round(lat + di * step_lat, 6), round(lng + dj * step_lng, 6)) for di, dj in grid_offsets]
         pks = []
         for la, ln in stencil:
             pk = f"{la:.6f},{ln:.6f}"
@@ -410,8 +419,9 @@ def compute_elevation_and_relief(coords: dict[str, dict]) -> dict[str, tuple[flo
         if c_val is None:
             out[code] = (None, None)
             continue
-        vals = [float(c_val)] + [0.0 if cached_pts.get(k) is None else float(cached_pts[k]) for k in pks[1:]]
-        out[code] = (_clean_zero(round(float(c_val), 1)), _clean_zero(round(max(vals) - min(vals), 1)))
+        vals = sorted([float(c_val)] + [0.0 if cached_pts.get(k) is None else float(cached_pts[k]) for k in pks[1:]])
+        relief_p95_p05 = _percentile(vals, 0.95) - _percentile(vals, 0.05)
+        out[code] = (_clean_zero(round(float(c_val), 1)), _clean_zero(round(relief_p95_p05, 1)))
     return out
 
 
@@ -455,9 +465,9 @@ def build_metrics_meta() -> list[dict]:
              method="基于纠偏后的县级驻地 WGS-84 坐标读取 3弧秒(90m) Copernicus DSM float32 格点高程，并与 Open-Meteo Elevation API 交叉校验(MAE<0.3m)；远海暗礁无陆地瓦片保持缺失。",
              note="反映县城行政驻地海拔(用于评估高原缺氧阈值如≥2500m)，不代表全县最高峰或高山景区海拔。"),
         dict(column="relief_5km_m", metric="relief_5km_m", title="县城周边5km地形起伏度", dimension="地理与地形", unit="m",
-             source=src, url=url, period=prd, scope="县城驻地中心及东西南北 5km 五点采样",
-             method="取县驻地中心点与正北/正南(Δlat=±0.045°)、正东/正西(Δlng=±0.045°/cos(lat))共5个90m格点高程极差(max-min)。",
-             note="刻画县城建成区及近郊5km局地高差(平坝/盆地多<50m，深切高山峡谷县常>500m)，辅助识别山区坡地与地质灾害地形背景。"),
+             source=src, url=url, period=prd, scope="县城驻地周边 5km 圆形 81 点密集格网(1km步长)",
+             method="以县驻地为中心、半径5km按约1km步长构建圆形81点90m格网，取高程 P95−P05 分位差以稳健刻画周边地形起伏。",
+             note="刻画县城建成区及近郊5km局地高差(平坝/盆地多<50m，深切高山峡谷县常>500m)，用于山地交通曲折系数与地质灾害地形背景。"),
         dict(column="coord_scope", metric="coord_scope", title="县级坐标空间口径", dimension="基本信息", unit="",
              source="AreaCity-StatsGov / DataV.GeoAtlas / Wikidata / OSM", url="https://github.com/xiangyuecn/AreaCity-JsSpider-StatsGov",
              period="2025-12-31 区划口径(2026-04发布)", scope="县级驻地 / 县区实体 / 辖区乡镇代用 / 地级市中心代用",

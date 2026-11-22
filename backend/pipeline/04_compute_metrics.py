@@ -223,7 +223,12 @@ def apply_to_db(conn: sqlite3.Connection) -> dict[str, Any]:
     sc_a, sc_4a, sc_5a = f("scenic_a_count"), f("scenic_4a_plus"), f("scenic_5a")
     gi_prod, herit, food_herit, villages = f("gi_products"), f("heritage_count"), f("food_heritage_count"), f("traditional_villages")
 
-    k_hsr, k_rail, k_air, k_3a = exp_kernel(hsr_km, 30.0), exp_kernel(rail_km, 25.0), exp_kernel(air_km, 75.0), exp_kernel(hosp3a_km, 45.0)
+    relief_pos = np.maximum(0.0, np.nan_to_num(relief, nan=50.0))
+    terrain_detour = 1.0 + 0.60 * (relief_pos / (relief_pos + 300.0))
+    k_hsr = exp_kernel(hsr_km * terrain_detour, 30.0)
+    k_rail = exp_kernel(rail_km * terrain_detour, 25.0)
+    k_air = exp_kernel(air_km * terrain_detour, 75.0)
+    k_3a = exp_kernel(hosp3a_km, 45.0)
     p_eff, cost_is_imputed, cost_tier = _fit_cost_prior(
         price_county, new_price_county, price_city, prov_codes, types, pop_raw,
         gdp_comb, disp_inc, ntl_city, sc_a, sc_5a, k_hsr, k_3a,
