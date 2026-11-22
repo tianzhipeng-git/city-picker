@@ -11,7 +11,13 @@ frontend/public/data/
 # 数据与日志(SQLite 主库可重新跑管道生成)
 data/
 !data/.gitkeep
+!promo/src/data/
+
+# Remotion 宣传片渲染输出
+promo/out/
 
 # 其他
 .DS_Store
 *.log
+.pytest_cache/
+.wrangler/
