@@ -44,6 +44,10 @@ export_static() {
   uv run python pipeline/export_static.py "$@"
 }
 
+build_civ_map() {
+  uv run python pipeline/build_civ_map.py "$@"
+}
+
 case "$mode" in
   bootstrap)
     uv run python pipeline/01_fetch_divisions.py
@@ -85,6 +89,11 @@ case "$mode" in
   export)
     shift
     export_static "$@"
+    build_civ_map
+    ;;
+  civ_map)
+    shift
+    build_civ_map "$@"
     ;;
   fetch_phase4)
     uv run python pipeline/11_fetch_geo_elevation.py
@@ -104,5 +113,5 @@ case "$mode" in
     uv run python pipeline/05_fetch_poi_wikidata.py
     uv run python pipeline/06b_retry_osm.py
     ;;
-  *) echo 'Usage: run_pipeline.sh [bootstrap|enrich|apply_phase4|score_and_mine|export|fetch_phase4|climate_only [--limit N] [--codes CODE,...]|legacy_poi]' >&2; exit 2 ;;
+  *) echo 'Usage: run_pipeline.sh [bootstrap|enrich|apply_phase4|score_and_mine|export|civ_map|fetch_phase4|climate_only [--limit N] [--codes CODE,...]|legacy_poi]' >&2; exit 2 ;;
 esac

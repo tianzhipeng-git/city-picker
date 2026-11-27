@@ -8,6 +8,7 @@
 - 搜索省、市、县或区划代码；按气温、房价、高铁/机场/三甲距离、海拔、空气质量、灾害等指标区间筛选，支持帕累托前沿与县域聚类过滤。
 - 最多四城并排对比；筛选条件与偏好权重同步至 URL，可直接分享与恢复。
 - 地图视图联动当前筛选与加权指数；统计页展示全国指标分布与 PCA 聚类图谱。
+- **华夏文明沙盘**（`#civ`）：独立全屏六边形地图体验；地址栏仅 `#civ`，不带主站筛选 query。沙盘内胜利模式与主站画像可单向同步（都市高配 / 康养医疗仅在沙盘内生效）。
 - 县域详情提供月度气候曲线、气候相似与异地平替县推荐、逐条观测记录及来源链接。
 - 数据来源页展示 28 项数据源的真实覆盖率、统计期、空间口径与限制说明；缺失值统一显示“—”。
 
@@ -33,8 +34,11 @@ pnpm dev
 # 仅重算评分/聚类并重新导出静态 JSON
 bash scripts/run_pipeline.sh score_and_mine
 
-# 仅从当前 SQLite 导出静态 JSON（原子替换 frontend/public/data/）
+# 仅从当前 SQLite 导出静态 JSON（原子替换 frontend/public/data/），并生成沙盘 civ-map.json
 bash scripts/run_pipeline.sh export
+
+# 仅生成文明沙盘数据包（输出 frontend/public/data/civ-map.json，需已有 SQLite）
+bash scripts/run_pipeline.sh civ_map
 
 # 增量补充外部来源、重算指标并导出
 bash scripts/run_pipeline.sh enrich
@@ -62,7 +66,9 @@ cd .. && wrangler deploy
 - `backend/fixtures/official.json`：带出处的官方资料样本。
 - `backend/tests/`：评分、缺失感知加权、气象灾害、入库回滚与静态导出一致性测试。
 - `frontend/src/`：纯前端静态查询与加权引擎（`lib/staticDb.ts`、`lib/api.ts`）及筛选、对比、地图、统计、详情、来源视图。
-- `frontend/public/data/`：本地导出的列式主表 `counties.json`、元数据/分布/聚类/来源 JSON 及 `detail/{code}.json` 单县详情（不提交 Git）。
+- `frontend/public/data/`：本地导出的列式主表 `counties.json`、`civ-map.json`（沙盘）、元数据/分布/聚类/来源 JSON 及 `detail/{code}.json` 单县详情（不提交 Git，部署前须跑 `export` 或 `civ_map`）。
+- `frontend/public/civ-assets/`：沙盘精灵图与装饰资源（需随仓库提交）。
+- `backend/pipeline/build_civ_map.py`：由 SQLite + Natural Earth 矢量生成 `civ-map.json`。
 - `data/`：本地 SQLite 主库与原始采集缓存（不提交 Git）。
 - `wrangler.jsonc` & `frontend/public/_headers`：Cloudflare Workers Static Assets 路由、自定义域名与缓存头配置。
 

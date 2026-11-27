@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none">
+  <defs>
+    <radialGradient id="civ-compass-bg" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1c2f44" stop-opacity="0.82"/>
+      <stop offset="72%" stop-color="#101d2c" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#0b1521" stop-opacity="0.0"/>
+    </radialGradient>
+    <linearGradient id="civ-gold-light" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f7e3ad"/>
+      <stop offset="50%" stop-color="#cfa85e"/>
+      <stop offset="100%" stop-color="#8c6c31"/>
+    </linearGradient>
+    <linearGradient id="civ-gold-dark" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#6e5324"/>
+      <stop offset="100%" stop-color="#b58f49"/>
+    </linearGradient>
+  </defs>
+  <circle cx="100" cy="100" r="94" fill="url(#civ-compass-bg)"/>
+  <circle cx="100" cy="100" r="82" stroke="#c9a45c" stroke-opacity="0.52" stroke-width="1.2"/>
+  <circle cx="100" cy="100" r="76" stroke="#ecd08e" stroke-opacity="0.34" stroke-width="0.8" stroke-dasharray="3 4"/>
+  <circle cx="100" cy="100" r="56" stroke="#c9a45c" stroke-opacity="0.38" stroke-width="0.9"/>
+
+  <!-- Intercardinal points (NE, SE, SW, NW) -->
+  <g opacity="0.88">
+    <polygon points="100,100 144,56 108,108" fill="url(#civ-gold-light)"/>
+    <polygon points="100,100 144,56 92,92" fill="url(#civ-gold-dark)"/>
+    <polygon points="100,100 144,144 92,108" fill="url(#civ-gold-light)"/>
+    <polygon points="100,100 144,144 108,92" fill="url(#civ-gold-dark)"/>
+    <polygon points="100,100 56,144 92,92" fill="url(#civ-gold-light)"/>
+    <polygon points="100,100 56,144 108,108" fill="url(#civ-gold-dark)"/>
+    <polygon points="100,100 56,56 108,92" fill="url(#civ-gold-light)"/>
+    <polygon points="100,100 56,56 92,108" fill="url(#civ-gold-dark)"/>
+  </g>
+
+  <!-- Main cardinal star (N, E, S, W) -->
+  <g stroke="#1b1409" stroke-width="0.7" stroke-linejoin="round">
+    <!-- North (imperial vermilion & bright gold tip) -->
+    <polygon points="100,20 112,100 100,100" fill="#f4db9b"/>
+    <polygon points="100,20 88,100 100,100" fill="#b4392c"/>
+    <!-- East -->
+    <polygon points="180,100 100,112 100,100" fill="url(#civ-gold-light)"/>
+    <polygon points="180,100 100,88 100,100" fill="url(#civ-gold-dark)"/>
+    <!-- South -->
+    <polygon points="100,180 88,100 100,100" fill="url(#civ-gold-light)"/>
+    <polygon points="100,180 112,100 100,100" fill="url(#civ-gold-dark)"/>
+    <!-- West -->
+    <polygon points="20,100 100,88 100,100" fill="url(#civ-gold-light)"/>
+    <polygon points="20,100 100,112 100,100" fill="url(#civ-gold-dark)"/>
+  </g>
+
+  <!-- Center medallion -->
+  <circle cx="100" cy="100" r="14" fill="#132232" stroke="#ecd08e" stroke-width="1.6"/>
+  <circle cx="100" cy="100" r="6" fill="url(#civ-gold-light)"/>
+  <circle cx="100" cy="100" r="2.2" fill="#132232"/>
+
+  <!-- Cardinal Chinese glyphs -->
+  <g fill="#ecd08e" font-family="Songti SC, Noto Serif SC, Georgia, serif" font-size="13" font-weight="700" text-anchor="middle">
+    <text x="100" y="14" fill="#f7e3ad">北</text>
+    <text x="100" y="196" fill="#c9a45c">南</text>
+    <text x="192" y="104" fill="#c9a45c">东</text>
+    <text x="8" y="104" fill="#c9a45c">西</text>
+  </g>
+</svg>

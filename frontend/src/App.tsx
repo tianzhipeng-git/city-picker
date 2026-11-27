@@ -14,10 +14,21 @@ import FilterPanel from "@/components/FilterPanel"
 import CountyCards from "@/components/CountyCards"
 import { SharePosterButton } from "@/components/ShareCardDialog"
 import { SeoGuideSection, useDocumentSeo } from "@/components/SeoGuideSection"
-import { CLIMATE_MODES, PERSONAS, emptyFilters, type Filters } from "@/lib/filters"
+import { PERSONAS, emptyFilters, type Filters } from "@/lib/filters"
 import { fetchDetail, fetchMeta, type CountyItem, type MetaInfo } from "@/lib/api"
 import { SORT_OPTIONS } from "@/lib/metrics"
 import { readPreferences, queryParams, matchScore } from "@/lib/preferences"
+import {
+  ASC_SORTS,
+  buildAppSearchString,
+  buildLocationUrl,
+  civPersonaToMain,
+  describeActiveFilters,
+  mainPersonaToCiv,
+  parseLocationHash,
+  readInitialCompareCodes,
+  type PageView,
+} from "@/lib/routing"
 import type { MapFocusPoint } from "@/components/MapView"
 import { useCountySearch } from "@/hooks/useCountySearch"
 
@@ -27,32 +38,9 @@ const MapView = lazy(() => import("@/components/MapView"))
 const StatsView = lazy(() => import("@/components/StatsView"))
 const SourcesView = lazy(() => import("@/components/SourcesView"))
 const RandomDrawDialog = lazy(() => import("@/components/RandomDrawDialog"))
+const CivPage = lazy(() => import("@/components/civ/CivPage"))
 
 const PAGE_SIZE = 12
-const WORKSPACE_TABS = ["rank", "map", "stats", "sources"] as const
-const ASC_SORTS = new Set([
-  "temp_jul", "elevation_m", "pm25_chap", "muggy_days", "housing_price_county",
-  "hsr_distance_km", "tertiary_hospital_km", "airport_distance_km", "typhoon_count_50y", "eq_count_50y",
-])
-
-type PageView = { kind: "detail"; code: string } | { kind: "compare" } | null
-
-function parseLocationHash(rawHash: string): { tab?: string; pageView: PageView } {
-  const h = rawHash.replace(/^#/, "")
-  if (h.startsWith("county/")) {
-    const code = decodeURIComponent(h.slice("county/".length)).trim()
-    if (code) return { pageView: { kind: "detail", code } }
-  }
-  if (h === "compare") return { pageView: { kind: "compare" } }
-  if ((WORKSPACE_TABS as readonly string[]).includes(h)) return { tab: h, pageView: null }
-  return { tab: "rank", pageView: null }
-}
-
-function readInitialCompareCodes(): string[] {
-  const raw = new URLSearchParams(location.search).get("cmp")
-  if (!raw) return []
-  return Array.from(new Set(raw.split(",").map((s) => s.trim()).filter(Boolean))).slice(0, 4)
-}
 
 export default function App() {
   const initialRoute = useMemo(() => parseLocationHash(location.hash), [])
@@ -71,6 +59,9 @@ export default function App() {
   const [randomDrawOpen, setRandomDrawOpen] = useState(false)
   const [tab, setTab] = useState(initialRoute.tab ?? "rank")
   const [mapFocus, setMapFocus] = useState<MapFocusPoint | null>(null)
+  const [mainReturnTab, setMainReturnTab] = useState(() =>
+    initialRoute.pageView?.kind === "civ" ? "rank" : (initialRoute.tab ?? "rank"),
+  )
 
   useEffect(() => {
     if (meta) return
@@ -119,38 +110,13 @@ export default function App() {
     }
   }, [])
 
-  const buildSearchString = useMemo(() => {
-    const p = new URLSearchParams()
-    const entries: Record<string, string | number | undefined> = {
-      ...filters.weights,
-      climate_mode: filters.climate_mode,
-      persona: filters.persona !== "custom" ? filters.persona : undefined,
-      cluster_id: filters.cluster_id !== null ? filters.cluster_id : undefined,
-      pareto_only: filters.pareto_only ? 1 : undefined,
-      ...filters.ranges,
-      q: filters.q,
-      province: filters.province,
-      type: filters.type,
-      cmp: compareHydrating
-        ? new URLSearchParams(location.search).get("cmp") || undefined
-        : compare.length > 0
-          ? compare.map((c) => c.code).join(",")
-          : undefined,
-    }
-    for (const [k, v] of Object.entries(entries)) {
-      if (v !== undefined && v !== "") p.set(k, String(v))
-    }
-    return p.toString()
-  }, [filters, compare, compareHydrating])
+  const buildSearchString = useMemo(
+    () => buildAppSearchString(filters, compare.map((c) => c.code), compareHydrating),
+    [filters, compare, compareHydrating],
+  )
 
   useEffect(() => {
-    const targetHash =
-      pageView?.kind === "detail"
-        ? `county/${pageView.code}`
-        : pageView?.kind === "compare"
-          ? "compare"
-          : tab
-    history.replaceState(history.state, "", `?${buildSearchString}#${targetHash}`)
+    history.replaceState(history.state, "", buildLocationUrl(pageView, tab, buildSearchString))
   }, [buildSearchString, tab, pageView])
 
   const openFullDetail = (code: string) => {
@@ -165,6 +131,25 @@ export default function App() {
     setCompareOpen(false)
     setPageView({ kind: "compare" })
     history.pushState({ fullPage: true }, "", `?${buildSearchString}#compare`)
+  }
+
+  const openCivMap = () => {
+    setMainReturnTab(tab)
+    setDetailCode(null)
+    setCompareOpen(false)
+    setPageView({ kind: "civ" })
+    history.pushState({ fullPage: true, civEntry: true }, "", buildLocationUrl({ kind: "civ" }, tab, buildSearchString))
+  }
+
+  const exitCivMap = () => {
+    const returnTab = mainReturnTab
+    setPageView(null)
+    setTab(returnTab)
+    if (history.state?.fullPage) {
+      history.back()
+      return
+    }
+    history.replaceState(null, "", buildLocationUrl(null, returnTab, buildSearchString))
   }
 
   const closeFullPage = () => {
@@ -209,31 +194,46 @@ export default function App() {
     weighted_index: matchScore(it, filters.weights, filters.climate_mode),
   }))
 
-  const activePersonaLabel = PERSONAS.find((p) => p.id === filters.persona)?.label || "自定义偏好"
-  const activeClimateLabel = CLIMATE_MODES.find((m) => m.value === filters.climate_mode)?.label || "全年均衡"
-  const activeClusterName =
-    filters.cluster_id !== null
-      ? meta?.clusters?.find((c) => c.cluster_id === filters.cluster_id)?.cluster_name || `原型#${filters.cluster_id}`
-      : ""
-  const filterSummary =
-    [
-      filters.q,
-      filters.province,
-      filters.type,
-      activeClusterName,
-      filters.pareto_only ? "★ 帕累托前沿" : "",
-      Object.keys(filters.ranges).length > 0 ? `${Object.keys(filters.ranges).length} 项数值条件` : "",
-    ]
-      .filter(Boolean)
-      .join(" · ") || undefined
+  const { activePersonaLabel, activeClimateLabel, filterSummary } = describeActiveFilters(filters, meta)
   const hasHardFilters = Boolean(filterSummary)
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   useDocumentSeo({
     isCompare: pageView?.kind === "compare",
     personaLabel: activePersonaLabel,
-    disabled: pageView?.kind === "detail" || Boolean(detailCode),
+    disabled: pageView?.kind === "detail" || pageView?.kind === "civ" || Boolean(detailCode),
   })
+
+  const syncCivPersona = (civId: Parameters<typeof civPersonaToMain>[0]) => {
+    const mainId = civPersonaToMain(civId)
+    const p = mainId ? PERSONAS.find((item) => item.id === mainId) : undefined
+    if (p && filters.persona !== p.id) {
+      changeFilters({ ...filters, weights: { ...p.weights }, climate_mode: p.climate_mode, persona: p.id })
+    }
+  }
+
+  if (pageView?.kind === "civ") {
+    return (
+      <TooltipProvider delayDuration={200}>
+        <ErrorBoundary key="civ-page" inline onReset={exitCivMap} title="华夏文明沙盘加载异常">
+          <Suspense
+            fallback={
+              <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0c233a] text-[#ecd08e]">
+                正在展开华夏文明沙盘…
+              </div>
+            }
+          >
+            <CivPage
+              initialPersona={mainPersonaToCiv(filters.persona)}
+              onSyncPersona={syncCivPersona}
+              onOpenCounty={openFullDetail}
+              onExitCiv={exitCivMap}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      </TooltipProvider>
+    )
+  }
 
   return (
     <TooltipProvider delayDuration={200}>
@@ -247,6 +247,7 @@ export default function App() {
             setPageView(null)
             setTab("sources")
           }}
+          onNavigateCiv={openCivMap}
         />
 
         <main className="main-shell">
@@ -523,27 +524,12 @@ export default function App() {
 
         {detailCode && !pageView && (
           <ErrorBoundary key={detailCode} inline onReset={() => setDetailCode(null)}>
-            <Suspense
-              fallback={
-                <div role="status" className="fixed bottom-6 right-6 z-50 rounded-lg border bg-card px-4 py-2.5 text-xs shadow-md">
-                  正在加载县域详情…
-                </div>
-              }
-            >
+            <Suspense fallback={<div role="status" className="fixed bottom-6 right-6 z-50 rounded-lg border bg-card px-4 py-2.5 text-xs shadow-md">正在加载县域详情…</div>}>
               <CountyDetail
-                code={detailCode}
-                mode="drawer"
-                weights={filters.weights}
-                climateMode={filters.climate_mode}
-                personaLabel={activePersonaLabel}
-                clusters={meta?.clusters}
-                comparedCodes={compare.map((v) => v.code)}
-                compareFull={compare.length >= 4}
-                onToggleCompare={toggleCompare}
-                onLocateMap={locateOnMap}
-                onSelectCounty={setDetailCode}
-                onOpenFullPage={() => openFullDetail(detailCode)}
-                onClose={() => setDetailCode(null)}
+                code={detailCode} mode="drawer" weights={filters.weights} climateMode={filters.climate_mode}
+                personaLabel={activePersonaLabel} clusters={meta?.clusters} comparedCodes={compare.map((v) => v.code)}
+                compareFull={compare.length >= 4} onToggleCompare={toggleCompare} onLocateMap={locateOnMap}
+                onSelectCounty={setDetailCode} onOpenFullPage={() => openFullDetail(detailCode)} onClose={() => setDetailCode(null)}
               />
             </Suspense>
           </ErrorBoundary>
@@ -551,27 +537,11 @@ export default function App() {
 
         {compareOpen && !pageView && (
           <ErrorBoundary key="compare-drawer" inline onReset={() => setCompareOpen(false)}>
-            <Suspense
-              fallback={
-                <div role="status" className="fixed bottom-6 right-6 z-50 rounded-lg border bg-card px-4 py-2.5 text-xs shadow-md">
-                  正在加载对比面板…
-                </div>
-              }
-            >
+            <Suspense fallback={<div role="status" className="fixed bottom-6 right-6 z-50 rounded-lg border bg-card px-4 py-2.5 text-xs shadow-md">正在加载对比面板…</div>}>
               <CompareView
-                items={compared}
-                open={compareOpen}
-                mode="drawer"
-                climateMode={filters.climate_mode}
-                clusters={meta?.clusters}
-                onSelect={(code) => {
-                  setCompareOpen(false)
-                  setDetailCode(code)
-                }}
-                onLocateMap={locateOnMap}
-                onOpenFullPage={openFullCompare}
-                onClose={() => setCompareOpen(false)}
-                onRemove={toggleCompare}
+                items={compared} open={compareOpen} mode="drawer" climateMode={filters.climate_mode} clusters={meta?.clusters}
+                onSelect={(code) => { setCompareOpen(false); setDetailCode(code) }} onLocateMap={locateOnMap}
+                onOpenFullPage={openFullCompare} onClose={() => setCompareOpen(false)} onRemove={toggleCompare}
               />
             </Suspense>
           </ErrorBoundary>
@@ -581,15 +551,9 @@ export default function App() {
           <ErrorBoundary key="random-draw" inline onReset={() => setRandomDrawOpen(false)}>
             <Suspense fallback={null}>
               <RandomDrawDialog
-                open={randomDrawOpen}
-                onOpenChange={setRandomDrawOpen}
-                filters={filters}
-                clusters={meta?.clusters}
-                comparedCodes={compare.map((v) => v.code)}
-                compareFull={compare.length >= 4}
-                onSelectDetail={setDetailCode}
-                onLocateMap={locateOnMap}
-                onToggleCompare={toggleCompare}
+                open={randomDrawOpen} onOpenChange={setRandomDrawOpen} filters={filters} clusters={meta?.clusters}
+                comparedCodes={compare.map((v) => v.code)} compareFull={compare.length >= 4}
+                onSelectDetail={setDetailCode} onLocateMap={locateOnMap} onToggleCompare={toggleCompare}
               />
             </Suspense>
           </ErrorBoundary>
