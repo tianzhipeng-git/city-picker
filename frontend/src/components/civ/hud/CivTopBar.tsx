@@ -298,10 +298,10 @@ export default function CivTopBar({
           onClick={onOpenSources}
           data-active={sourcesOpen ? "true" : undefined}
           className="civ-btn civ-btn-ghost h-[30px] px-2 text-xs"
-          title="查看数据来源与透明归属"
+          title="地图说明"
         >
           <BookOpen className="size-3.5" aria-hidden="true" />
-          <span className="hidden xl:inline">数据源</span>
+          <span className="hidden xl:inline">说明</span>
         </button>
       </div>
     </header>
