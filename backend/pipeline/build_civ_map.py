@@ -23,6 +23,7 @@ from app import db  # noqa: E402
 from civ_geo import (  # noqa: E402
     HEX_DIRS,
     ChinaAlbers,
+    PolygonSet,
     axial_to_unit_xy,
     build_hex_grid,
     compute_border_edges,
@@ -45,6 +46,7 @@ from civ_scoring import (  # noqa: E402
 PROJECT_ROOT = db.PROJECT_ROOT
 RAW_CIV_DIR = PROJECT_ROOT / "data" / "raw" / "civ"
 WONDERS_FIXTURE = PROJECT_ROOT / "backend" / "fixtures" / "civ_wonders.json"
+TERRITORY_PATCH_FIXTURE = PROJECT_ROOT / "backend" / "fixtures" / "civ_territory_patch.json"
 DEFAULT_OUT_PATH = PROJECT_ROOT / "frontend" / "public" / "data" / "civ-map.json"
 
 LAND_METRIC_KEYS: tuple[str, ...] = (
@@ -318,6 +320,64 @@ def decode_tiles_columnar(col: dict[str, Any]) -> list[dict[str, Any]]:
     return tiles
 
 
+def _build_territory_patch_tiles(
+    proj: ChinaAlbers,
+    existing_tiles: dict[tuple[int, int], dict[str, Any]],
+    east_asia_land: "PolygonSet",
+    patch_path: Path,
+) -> list[dict[str, Any]]:
+    """Materialize hexes for Chinese-claimed regions missing from Natural Earth data.
+
+    Every hex whose center falls inside a patch region polygon is emitted with empty info
+    (metrics/yields null). A hex that already exists on the map is only replaced when it is
+    still open water (so land patches can "raise" sea hexes to land, and sea patches can
+    assign province to unclaimed water); existing real land is never overwritten. Sea regions
+    also skip hexes sitting on foreign land. Returns fully-formed CivTile dicts.
+    """
+    if not patch_path.exists():
+        return []
+    doc = json.loads(patch_path.read_text(encoding="utf-8"))
+    patch_tiles: list[dict[str, Any]] = []
+
+    for region in doc.get("regions", []):
+        polys = PolygonSet([{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [region["polygon"]]}, "properties": {}}])
+        min_lng, min_lat, max_lng, max_lat = region["bbox"]
+        is_land = region.get("kind") == "land"
+        corners = [
+            proj.lnglat_to_axial(lng, lat)
+            for lng in (min_lng, max_lng)
+            for lat in (min_lat, max_lat)
+        ]
+        q_lo = min(c[0] for c in corners) - 2
+        q_hi = max(c[0] for c in corners) + 2
+        r_lo = min(c[1] for c in corners) - 2
+        r_hi = max(c[1] for c in corners) + 2
+        for r in range(r_lo, r_hi + 1):
+            for q in range(q_lo, q_hi + 1):
+                qr = (q, r)
+                existing = existing_tiles.get(qr)
+                if existing is not None and existing["isLand"]:
+                    continue  # keep real land untouched
+                lng, lat = proj.axial_to_lnglat(q, r)
+                if not (min_lng <= lng <= max_lng and min_lat <= lat <= max_lat):
+                    continue
+                if polys.contains(lng, lat) is None:
+                    continue
+                if not is_land and east_asia_land.contains(lng, lat) is not None:
+                    continue  # never paint over foreign land for sea regions
+                patch_tiles.append({
+                    "id": f"{q},{r}", "q": q, "r": r, "lat": round(lat, 2), "lng": round(lng, 2),
+                    "isLand": is_land,
+                    "province": region["province"], "terrain": region["terrain"],
+                    "feature": region["feature"], "resource": None,
+                    "riverEdges": 0, "borderEdges": 0, "hasLake": False, "isFarmland": False,
+                    "primaryCountyCode": None, "primaryCountyName": None,
+                    "countyCodes": [], "countyCount": 0,
+                    "cityId": None, "wonderId": None, "metrics": None, "yields": None,
+                })
+    return patch_tiles
+
+
 def _load_counties_and_meta(conn: sqlite3.Connection) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
     counties = [dict(r) for r in conn.execute("SELECT * FROM counties ORDER BY code ASC").fetchall()]
     clusters = [
@@ -469,6 +529,13 @@ def build_civ_map(
         }
         tile_obj["resource"] = pick_resource(tile_obj, metrics)
         tiles_by_qr[qr] = tile_obj
+
+    # 法理领土补丁：补齐 Natural Earth 遗漏的中国主张地区（藏南、南海诸岛等）空数据格子
+    patch_tiles = _build_territory_patch_tiles(
+        proj, tiles_by_qr, ea_land, TERRITORY_PATCH_FIXTURE,
+    )
+    for t in patch_tiles:
+        tiles_by_qr[(t["q"], t["r"])] = t
 
     compute_border_edges(tiles_by_qr)
     cities = select_cities(counties, county_hex, tiles_by_qr, coast_adj_set)

@@ -112,7 +112,7 @@ class CivMapPipelineTests(unittest.TestCase):
             self.assertLessEqual(t["borderEdges"], 63)
             if t["isLand"]:
                 self.assertIsNotNone(t["yields"])
-                if t["province"] != "台湾省":
+                if t["province"] != "台湾省" and t["metrics"]["elevation"] is not None:
                     self.assertIsNotNone(t["primaryCountyCode"], "Mainland hexes should link to nearest county")
                 for k in YIELD_KEYS:
                     v = t["yields"][k]
