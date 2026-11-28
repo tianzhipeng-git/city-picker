@@ -11,10 +11,10 @@ frontend/public/data/
 # 数据与日志(SQLite 主库可重新跑管道生成)
 data/
 !data/.gitkeep
-!promo/src/data/
 
-# Remotion 宣传片渲染输出
-promo/out/
+# Remotion 宣传片工程(渲染产物、大体积纹理/音频, 不随仓库提交)
+promo/
+civ-promo/
 
 # 其他
 .DS_Store
