@@ -59,13 +59,13 @@ export default function CivInspectorPanel({
   return (
     <aside
       aria-label="地块与城邦详情检视器"
-      className="civ-panel civ-panel-ornate civ-scroll civ-animate-slide fixed right-3 top-[64px] z-25 max-h-[calc(100vh-272px)] w-[340px] overflow-y-auto p-3.5"
+      className="civ-panel civ-panel-ornate civ-scroll civ-animate-slide fixed bottom-0 left-0 right-0 z-25 max-h-[50dvh] overflow-y-auto rounded-b-none p-3.5 pb-[max(14px,env(safe-area-inset-bottom))] md:bottom-auto md:left-auto md:right-3 md:top-[64px] md:max-h-[calc(100vh-272px)] md:w-[340px] md:rounded-b-[7px] md:pb-3.5"
     >
       <button
         type="button"
         onClick={onClose}
         aria-label="关闭详情面板"
-        className="civ-icon-btn absolute right-3 top-3 z-10 !size-6"
+        className="civ-icon-btn absolute right-3 top-3 z-10 !size-7 md:!size-6"
       >
         <X className="size-3.5" />
       </button>

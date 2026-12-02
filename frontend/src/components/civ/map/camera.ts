@@ -3,7 +3,7 @@ import type { CivMapBounds } from "@/lib/civTypes"
 export const SQRT3 = Math.sqrt(3)
 /** Screen hex radius (CSS px) at zoom = 1.0 (calibrated for 25 km high-density grid) */
 export const BASE_HEX_RADIUS = 5.5
-export const MIN_ZOOM = 0.55
+export const MIN_ZOOM = 0.35
 export const MAX_ZOOM = 11.5
 
 export interface WorldPoint {

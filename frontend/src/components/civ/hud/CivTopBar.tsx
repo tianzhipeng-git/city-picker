@@ -86,22 +86,24 @@ export default function CivTopBar({
   }
 
   return (
-    <header className="civ-topbar fixed inset-x-0 top-0 z-30 flex h-[52px] items-center justify-between gap-2 px-3">
+    <>
+    <header className="civ-topbar fixed inset-x-0 top-0 z-30 flex h-[52px] items-center justify-between gap-1.5 px-2 md:gap-2 md:px-3">
       {/* Left: Back + Emblem + Search-to-Fly */}
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 md:flex-none md:gap-2">
         <button
           type="button"
           onClick={onExitCiv}
-          className="civ-btn civ-btn-ghost h-[30px] shrink-0 px-2.5 text-xs"
+          className="civ-btn civ-btn-ghost h-[34px] shrink-0 px-2.5 text-xs md:h-[30px]"
           title="返回栖居主站"
+          aria-label="返回栖居主站"
         >
           <ArrowLeft className="size-3.5" aria-hidden="true" />
           <span className="hidden sm:inline">返回栖居</span>
         </button>
 
-        <div className="flex shrink-0 items-center gap-2 border-l border-[#c9a45c]/30 pl-2">
+        <div className="flex shrink-0 items-center gap-2 border-l border-[#c9a45c]/30 pl-1.5 md:pl-2">
           <ChinaEmblemIcon size={24} className="shrink-0" />
-          <div className="leading-none">
+          <div className="hidden leading-none sm:block">
             <div className="civ-title text-[14px] whitespace-nowrap">华夏文明沙盘</div>
             <div className="hidden text-[10px] tracking-wider text-[#b5a786] xl:block">
               CHINA CIV HEX ATLAS
@@ -110,7 +112,7 @@ export default function CivTopBar({
         </div>
 
         {/* Search-to-Fly Combobox */}
-        <div ref={searchBoxRef} className="relative ml-1 w-[165px] lg:w-[205px] xl:w-[230px]">
+        <div ref={searchBoxRef} className="relative min-w-0 flex-1 md:ml-1 md:w-[165px] md:flex-none lg:w-[205px] xl:w-[230px]">
           <Search
             className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-[#b5a786]"
             aria-hidden="true"
@@ -145,7 +147,7 @@ export default function CivTopBar({
             }}
             placeholder="搜城邦、奇观、县域、省…"
             aria-label="搜索城邦、奇观、县域或省份并飞行定位"
-            className="civ-input !pl-8 !pr-7 text-xs"
+            className="civ-input !h-[34px] !pl-8 !pr-7 text-xs md:!h-[30px]"
           />
           {query && (
             <button
@@ -161,7 +163,7 @@ export default function CivTopBar({
           {searchFocused && query.trim() && (
             <div
               role="listbox"
-              className="civ-panel civ-scroll civ-animate-fade absolute left-0 top-[36px] z-50 max-h-[320px] w-[280px] overflow-y-auto p-1.5"
+              className="civ-panel civ-scroll civ-animate-fade absolute left-0 top-[40px] z-50 max-h-[min(320px,60dvh)] w-[min(280px,calc(100vw-16px))] overflow-y-auto p-1.5 md:top-[36px]"
             >
               {results.length === 0 ? (
                 <div className="px-3 py-4 text-center text-xs text-[#b5a786]">
@@ -209,102 +211,148 @@ export default function CivTopBar({
       </div>
 
       {/* Center: Persona Victory Mode Switcher */}
-      <div
-        role="radiogroup"
-        aria-label="文明胜利画像模式"
-        className="hidden items-center gap-0.5 rounded-full border border-[#c9a45c]/45 bg-[#09131f]/75 p-0.5 shadow-inner md:flex"
-      >
-        {CIV_PERSONA_PRESETS.map((preset) => {
-          const active = preset.id === activePersona
-          return (
-            <button
-              key={preset.id}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              onClick={() => onChangePersona(preset.id)}
-              title={`${preset.name}（${preset.victoryTitle}）— ${preset.tagline}`}
-              className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
-                active
-                  ? "bg-gradient-to-b from-[#7a602b] to-[#4f3d1a] text-[#fff6dc] shadow-[inset_0_1px_0_rgba(255,244,210,0.34),0_0_8px_rgba(236,208,142,0.28)] ring-1 ring-[#ecd08e]"
-                  : "text-[#b5a786] hover:bg-[#c9a45c]/14 hover:text-[#faf3df]"
-              }`}
-            >
-              {PERSONA_SHORT_LABELS[preset.id]}
-            </button>
-          )
-        })}
-      </div>
+      <PersonaSwitcher
+        activePersona={activePersona}
+        onChangePersona={onChangePersona}
+        className="hidden shadow-inner md:flex"
+      />
 
       {/* Right: Layer Toggles + Modals */}
-      <div className="flex shrink-0 items-center gap-1.5">
-        <div
-          className="hidden items-center gap-0.5 rounded-md border border-[#c9a45c]/32 bg-[#0a1420]/70 p-0.5 lg:flex"
-          title="地图图层开关"
-        >
-          <LayerToggleBtn
-            active={layers.showYieldIcons}
-            label="产出"
-            title="显示/隐藏地块六维产出徽章"
-            onClick={() => onToggleLayer("showYieldIcons")}
-          />
-          <LayerToggleBtn
-            active={layers.showTradeRoutes}
-            label="商路"
-            title="显示/隐藏国家高铁与丝路走廊"
-            onClick={() => onToggleLayer("showTradeRoutes")}
-            icon={<TradeRouteIcon size={12} />}
-          />
-          <LayerToggleBtn
-            active={layers.showWonders}
-            label="奇观"
-            title="显示/隐藏世界遗产与地标奇观"
-            onClick={() => onToggleLayer("showWonders")}
-            icon={<Compass className="size-3" aria-hidden="true" />}
-          />
-          <LayerToggleBtn
-            active={layers.showProvinceBorders}
-            label="省界"
-            title="显示/隐藏省域边界线"
-            onClick={() => onToggleLayer("showProvinceBorders")}
-            icon={<Layers className="size-3" aria-hidden="true" />}
-          />
-        </div>
+      <div className="flex shrink-0 items-center gap-1 md:gap-1.5">
+        <LayerToggles layers={layers} onToggleLayer={onToggleLayer} className="hidden lg:flex" />
 
         <button
           type="button"
           onClick={onOpenExplorer}
           data-active={explorerOpen ? "true" : undefined}
-          className="civ-btn h-[30px] px-2.5 text-xs"
+          className="civ-btn h-[34px] px-2.5 text-xs md:h-[30px]"
           title="打开城邦探索器（排行表与散点图）"
+          aria-label="城邦探索器"
         >
           <ExplorerIcon size={14} />
-          <span>探索器</span>
+          <span className="hidden sm:inline">探索器</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenAdvisors}
           data-active={advisorsOpen ? "true" : undefined}
-          className="civ-btn h-[30px] px-2.5 text-xs"
+          className="civ-btn h-[34px] px-2.5 text-xs md:h-[30px]"
           title="召见四位文明顾问"
+          aria-label="文明顾问"
         >
           <Users className="size-3.5" aria-hidden="true" />
-          <span>顾问</span>
+          <span className="hidden sm:inline">顾问</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenSources}
           data-active={sourcesOpen ? "true" : undefined}
-          className="civ-btn civ-btn-ghost h-[30px] px-2 text-xs"
+          className="civ-btn civ-btn-ghost h-[34px] px-2 text-xs md:h-[30px]"
           title="地图说明"
+          aria-label="地图说明"
         >
           <BookOpen className="size-3.5" aria-hidden="true" />
           <span className="hidden xl:inline">说明</span>
         </button>
       </div>
     </header>
+
+    {/* Mobile: persona + layer strip below the top bar */}
+    <div className="civ-scroll-x fixed inset-x-0 top-[56px] z-20 flex items-center gap-1.5 overflow-x-auto px-2 py-1 md:hidden">
+      <PersonaSwitcher
+        activePersona={activePersona}
+        onChangePersona={onChangePersona}
+        className="flex shrink-0 shadow-md"
+      />
+      <LayerToggles layers={layers} onToggleLayer={onToggleLayer} className="flex shrink-0 shadow-md" />
+    </div>
+    </>
+  )
+}
+
+function PersonaSwitcher({
+  activePersona,
+  onChangePersona,
+  className,
+}: {
+  activePersona: CivPersonaId
+  onChangePersona: (persona: CivPersonaId) => void
+  className: string
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label="文明胜利画像模式"
+      className={`items-center gap-0.5 rounded-full border border-[#c9a45c]/45 bg-[#09131f]/85 p-0.5 ${className}`}
+    >
+      {CIV_PERSONA_PRESETS.map((preset) => {
+        const active = preset.id === activePersona
+        return (
+          <button
+            key={preset.id}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            onClick={() => onChangePersona(preset.id)}
+            title={`${preset.name}（${preset.victoryTitle}）— ${preset.tagline}`}
+            className={`rounded-full px-2.5 py-1.5 text-[12px] font-semibold transition-all whitespace-nowrap cursor-pointer md:py-1 md:text-[11px] ${
+              active
+                ? "bg-gradient-to-b from-[#7a602b] to-[#4f3d1a] text-[#fff6dc] shadow-[inset_0_1px_0_rgba(255,244,210,0.34),0_0_8px_rgba(236,208,142,0.28)] ring-1 ring-[#ecd08e]"
+                : "text-[#b5a786] hover:bg-[#c9a45c]/14 hover:text-[#faf3df]"
+            }`}
+          >
+            {PERSONA_SHORT_LABELS[preset.id]}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function LayerToggles({
+  layers,
+  onToggleLayer,
+  className,
+}: {
+  layers: CivLayerToggles
+  onToggleLayer: (key: keyof CivLayerToggles) => void
+  className: string
+}) {
+  return (
+    <div
+      className={`items-center gap-0.5 rounded-md border border-[#c9a45c]/32 bg-[#0a1420]/85 p-0.5 ${className}`}
+      title="地图图层开关"
+    >
+      <LayerToggleBtn
+        active={layers.showYieldIcons}
+        label="产出"
+        title="显示/隐藏地块六维产出徽章"
+        onClick={() => onToggleLayer("showYieldIcons")}
+      />
+      <LayerToggleBtn
+        active={layers.showTradeRoutes}
+        label="商路"
+        title="显示/隐藏国家高铁与丝路走廊"
+        onClick={() => onToggleLayer("showTradeRoutes")}
+        icon={<TradeRouteIcon size={12} />}
+      />
+      <LayerToggleBtn
+        active={layers.showWonders}
+        label="奇观"
+        title="显示/隐藏世界遗产与地标奇观"
+        onClick={() => onToggleLayer("showWonders")}
+        icon={<Compass className="size-3" aria-hidden="true" />}
+      />
+      <LayerToggleBtn
+        active={layers.showProvinceBorders}
+        label="省界"
+        title="显示/隐藏省域边界线"
+        onClick={() => onToggleLayer("showProvinceBorders")}
+        icon={<Layers className="size-3" aria-hidden="true" />}
+      />
+    </div>
   )
 }
 
@@ -327,7 +375,7 @@ function LayerToggleBtn({
       onClick={onClick}
       aria-pressed={active}
       title={title}
-      className={`inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+      className={`inline-flex items-center gap-1 rounded px-1.5 py-1.5 text-[12px] font-medium transition-colors cursor-pointer whitespace-nowrap md:py-1 md:text-[11px] ${
         active
           ? "bg-[#c9a45c]/26 text-[#faf3df] ring-1 ring-[#c9a45c]/65"
           : "text-[#8e846c] hover:text-[#efe4c6]"

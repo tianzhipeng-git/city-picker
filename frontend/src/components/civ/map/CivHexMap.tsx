@@ -12,6 +12,7 @@ import {
   axialToWorld,
   camerasNearlyEqual,
   clampCamera,
+  clampZoom,
   computeFitCamera,
   computeViewportWorld,
   hexScreenRadius,
@@ -195,9 +196,12 @@ export function CivHexMap(props: CivHexMapProps) {
         const world = axialToWorld(q, r)
         // Zoom close enough (~23px hex radius) to showcase 2.5D palaces, districts & wonders
         const nextZoom = zoom ?? Math.max(targetCameraRef.current.zoom, 4.2)
+        // Mobile inspector is a bottom sheet: land the hex in the upper, unobscured part of the map
+        const { width, height } = sizeRef.current
+        const offsetY = width < 768 ? (height * 0.24) / hexScreenRadius(clampZoom(nextZoom)) : 0
         velocityRef.current = { vx: 0, vy: 0 }
         targetCameraRef.current = clampCamera(
-          { cx: world.x, cy: world.y, zoom: nextZoom },
+          { cx: world.x, cy: world.y + offsetY, zoom: nextZoom },
           data.meta.bounds,
         )
         dirtyRef.current = true

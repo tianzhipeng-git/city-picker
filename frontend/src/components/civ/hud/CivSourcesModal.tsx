@@ -18,11 +18,11 @@ export default function CivSourcesModal({ meta, onClose }: CivSourcesModalProps)
       aria-modal="true"
       aria-label="华夏文明沙盘地图说明"
       onClick={onClose}
-      className="civ-animate-fade fixed inset-0 z-50 flex items-center justify-center bg-black/62 p-4 backdrop-blur-[3px]"
+      className="civ-animate-fade fixed inset-0 z-50 flex items-center justify-center bg-black/62 p-2 backdrop-blur-[3px] md:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="civ-panel civ-panel-ornate civ-animate-slide flex max-h-[82vh] w-[min(92vw,520px)] flex-col overflow-hidden p-4"
+        className="civ-panel civ-panel-ornate civ-animate-slide flex max-h-[calc(100dvh-16px)] w-full flex-col overflow-hidden p-3 md:max-h-[82vh] md:w-[min(92vw,520px)] md:p-4"
       >
         <div className="flex items-start justify-between gap-3 border-b border-[#c9a45c]/30 pb-3">
           <div className="flex items-center gap-2.5">

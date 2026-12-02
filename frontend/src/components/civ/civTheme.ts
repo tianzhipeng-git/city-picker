@@ -233,7 +233,7 @@ export const WONDER_ERA_LABELS: Record<CivWonderEra, string> = {
 }
 
 export const CITY_TIER_STYLES: Record<CivCityTier, CityTierStyle> = {
-  capital: { label: "首都 / 省会", bannerTop: "rgba(128,36,28,0.95)", bannerBottom: "rgba(74,20,16,0.96)", border: "#f0cb78", popBg: "#f2cc74", popBorder: "#6b4714", popText: "#1f1407", textColor: "#fff6df", minZoom: 0.4 },
+  capital: { label: "首都 / 省会", bannerTop: "rgba(128,36,28,0.95)", bannerBottom: "rgba(74,20,16,0.96)", border: "#f0cb78", popBg: "#f2cc74", popBorder: "#6b4714", popText: "#1f1407", textColor: "#fff6df", minZoom: 0.3 },
   metropolis: { label: "大都会", bannerTop: "rgba(33,55,82,0.95)", bannerBottom: "rgba(18,31,48,0.96)", border: "#d8b466", popBg: "#2e4f78", popBorder: "#ecd08e", popText: "#faf1d6", textColor: "#f7ecd0", minZoom: 0.72 },
   city: { label: "名城", bannerTop: "rgba(27,41,56,0.92)", bannerBottom: "rgba(15,24,34,0.94)", border: "rgba(201,164,92,0.78)", popBg: "#23364a", popBorder: "#c9a45c", popText: "#efe4c6", textColor: "#efe4c6", minZoom: 1.25 },
   town: { label: "宜居小城", bannerTop: "rgba(24,38,46,0.88)", bannerBottom: "rgba(14,23,29,0.90)", border: "rgba(176,152,102,0.65)", popBg: "#1d333b", popBorder: "#9ab59f", popText: "#e5ebd8", textColor: "#e6dec8", minZoom: 1.9 },

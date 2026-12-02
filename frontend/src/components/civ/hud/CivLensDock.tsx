@@ -50,13 +50,28 @@ export default function CivLensDock({
 }: CivLensDockProps) {
   const cfg = LENS_CONFIGS[activeLens]
   const scale = activeLens !== "terrain" ? lensScales[activeLens] : null
+  const lensDot = (lensId: CivLensId, active: boolean) => {
+    const item = LENS_CONFIGS[lensId]
+    return (
+      <span
+        className="size-2.5 shrink-0 rounded-full ring-1 ring-black/40"
+        style={{
+          background:
+            lensId === "terrain"
+              ? "conic-gradient(#5f854d 0 120deg, #c8a76b 120deg 240deg, #2d7599 240deg 360deg)"
+              : item.accent,
+          boxShadow: active ? `0 0 8px ${item.accent}` : undefined,
+        }}
+      />
+    )
+  }
 
   return (
     <>
-      {/* Left Floating Vertical Lens Bar */}
+      {/* Left Floating Vertical Lens Bar (desktop) */}
       <aside
         aria-label="地图策略透镜"
-        className="civ-panel-glass fixed left-3 top-[64px] z-20 flex w-[118px] flex-col gap-0.5 p-1.5"
+        className="civ-panel-glass fixed left-3 top-[64px] z-20 hidden w-[118px] flex-col gap-0.5 p-1.5 md:flex"
       >
         <div className="mb-1 flex items-center gap-1.5 border-b border-[#c9a45c]/25 px-1.5 pb-1.5">
           <LensIcon size={13} className="text-[#ecd08e]" />
@@ -78,16 +93,7 @@ export default function CivLensDock({
                 title={`${item.label}：${item.description}`}
                 className="civ-lens-btn w-full justify-start !px-2 !py-1 text-left"
               >
-                <span
-                  className="size-2.5 shrink-0 rounded-full ring-1 ring-black/40"
-                  style={{
-                    background:
-                      lensId === "terrain"
-                        ? "conic-gradient(#5f854d 0 120deg, #c8a76b 120deg 240deg, #2d7599 240deg 360deg)"
-                        : item.accent,
-                    boxShadow: active ? `0 0 8px ${item.accent}` : undefined,
-                  }}
-                />
+                {lensDot(lensId, active)}
                 <span className="truncate text-[12px]">{item.label}</span>
               </button>
             )
@@ -95,8 +101,8 @@ export default function CivLensDock({
         </div>
       </aside>
 
-      {/* Bottom-Left Zoom Controls + Active Lens Legend */}
-      <div className="fixed bottom-3 left-3 z-20 flex flex-col gap-2">
+      {/* Bottom HUD: Zoom Controls + Active Lens Legend (+ mobile lens strip) */}
+      <div className="fixed bottom-[max(8px,env(safe-area-inset-bottom))] left-2 right-2 z-20 flex flex-col gap-1.5 md:bottom-3 md:left-3 md:right-auto md:gap-2">
         <div className="flex items-center gap-1.5">
           <div className="civ-panel-glass flex items-center gap-1 p-1">
             <button
@@ -104,7 +110,7 @@ export default function CivLensDock({
               onClick={onZoomIn}
               aria-label="放大地图"
               title="放大 (+)"
-              className="civ-icon-btn !size-7"
+              className="civ-icon-btn !size-8 md:!size-7"
             >
               <ZoomInIcon size={14} />
             </button>
@@ -113,7 +119,7 @@ export default function CivLensDock({
               onClick={onZoomOut}
               aria-label="缩小地图"
               title="缩小 (-)"
-              className="civ-icon-btn !size-7"
+              className="civ-icon-btn !size-8 md:!size-7"
             >
               <ZoomOutIcon size={14} />
             </button>
@@ -122,7 +128,7 @@ export default function CivLensDock({
               onClick={onResetView}
               aria-label="重置全国视角"
               title="重置全国视角 (0)"
-              className="civ-icon-btn !size-7"
+              className="civ-icon-btn !size-8 md:!size-7"
             >
               <ResetViewIcon size={14} />
             </button>
@@ -132,7 +138,7 @@ export default function CivLensDock({
           </div>
         </div>
 
-        <div className="civ-panel-glass w-[280px] px-3 py-2">
+        <div className="civ-panel-glass w-full px-3 py-2 md:w-[280px]">
           <div className="flex items-center justify-between gap-2 whitespace-nowrap">
             <span className="civ-heading text-xs">{cfg.label}</span>
             <span className="text-[10px] text-[#b5a786]">
@@ -160,6 +166,30 @@ export default function CivLensDock({
               <span>{cfg.highLabel}</span>
             </div>
           )}
+        </div>
+
+        <div
+          role="radiogroup"
+          aria-label="地图透镜选择"
+          className="civ-panel-glass civ-scroll-x flex gap-1 overflow-x-auto p-1 md:hidden"
+        >
+          {LENS_ORDER.map((lensId) => {
+            const active = lensId === activeLens
+            return (
+              <button
+                key={lensId}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                data-active={active ? "true" : undefined}
+                onClick={() => onChangeLens(lensId)}
+                className="civ-lens-btn shrink-0 !px-2.5 !py-1.5"
+              >
+                {lensDot(lensId, active)}
+                <span className="text-[12px]">{LENS_CONFIGS[lensId].label}</span>
+              </button>
+            )
+          })}
         </div>
       </div>
     </>

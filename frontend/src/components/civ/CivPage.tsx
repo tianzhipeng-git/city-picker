@@ -377,8 +377,8 @@ export default function CivPage({
         onFocusWonder={(wonder) => selectWonder(wonder, true)}
       />
 
-      {/* Bottom-Right Framed Minimap */}
-      <div className="fixed bottom-3 right-3 z-20">
+      {/* Bottom-Right Framed Minimap (desktop only; mobile navigates by touch) */}
+      <div className="fixed bottom-3 right-3 z-20 hidden md:block">
         <CivMinimap
           data={data}
           activeLens={activeLens}

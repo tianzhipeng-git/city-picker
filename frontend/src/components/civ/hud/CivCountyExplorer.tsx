@@ -101,11 +101,11 @@ export default function CivCountyExplorer({
       aria-modal="true"
       aria-label="华夏城邦探索器"
       onClick={onClose}
-      className="civ-animate-fade fixed inset-0 z-50 flex items-center justify-center bg-black/62 p-4 backdrop-blur-[3px]"
+      className="civ-animate-fade fixed inset-0 z-50 flex items-center justify-center bg-black/62 p-2 backdrop-blur-[3px] md:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="civ-panel civ-panel-ornate civ-animate-slide flex h-[min(82vh,720px)] w-[min(94vw,1080px)] flex-col overflow-hidden p-4"
+        className="civ-panel civ-panel-ornate civ-animate-slide flex h-full max-h-[calc(100dvh-16px)] w-full flex-col overflow-hidden p-3 md:h-[min(82vh,720px)] md:w-[min(94vw,1080px)] md:p-4"
       >
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#c9a45c]/30 pb-3">
@@ -154,14 +154,14 @@ export default function CivCountyExplorer({
 
         {/* Filter Bar */}
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <div className="relative w-[200px]">
+          <div className="relative w-full md:w-[200px]">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-[#b5a786]" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="筛选城邦、省份、雅号…"
-              className="civ-input !h-[28px] !pl-8 text-xs"
+              className="civ-input !h-[34px] !pl-8 text-xs md:!h-[28px]"
             />
           </div>
 
@@ -169,7 +169,7 @@ export default function CivCountyExplorer({
             value={province}
             onChange={(e) => setProvince(e.target.value)}
             aria-label="按省筛选"
-            className="h-[28px] rounded border border-[#c9a45c]/40 bg-[#0b1623] px-2 text-xs text-[#efe4c6]"
+            className="h-[34px] rounded border border-[#c9a45c]/40 bg-[#0b1623] px-2 text-xs text-[#efe4c6] md:h-[28px]"
           >
             <option value="ALL">全部省区</option>
             {provinces.map((p) => (
@@ -183,7 +183,7 @@ export default function CivCountyExplorer({
             value={tier}
             onChange={(e) => setTier(e.target.value as CivCityTier | "ALL")}
             aria-label="按城邦等级筛选"
-            className="h-[28px] rounded border border-[#c9a45c]/40 bg-[#0b1623] px-2 text-xs text-[#efe4c6]"
+            className="h-[34px] rounded border border-[#c9a45c]/40 bg-[#0b1623] px-2 text-xs text-[#efe4c6] md:h-[28px]"
           >
             <option value="ALL">全部等级</option>
             {(["capital", "metropolis", "city", "town"] as const).map((t) => (
@@ -197,7 +197,7 @@ export default function CivCountyExplorer({
             value={district}
             onChange={(e) => setDistrict(e.target.value as CivDistrict | "ALL")}
             aria-label="按特色区域筛选"
-            className="h-[28px] rounded border border-[#c9a45c]/40 bg-[#0b1623] px-2 text-xs text-[#efe4c6]"
+            className="h-[34px] rounded border border-[#c9a45c]/40 bg-[#0b1623] px-2 text-xs text-[#efe4c6] md:h-[28px]"
           >
             <option value="ALL">全部区域</option>
             {(Object.keys(DISTRICT_TOKENS) as CivDistrict[]).map((d) => (

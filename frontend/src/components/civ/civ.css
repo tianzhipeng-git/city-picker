@@ -40,6 +40,7 @@
   font-family: var(--civ-sans);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
   overflow: hidden;
   user-select: none;
 }
@@ -424,6 +425,16 @@
   background: linear-gradient(180deg, rgba(236, 208, 142, 0.8), rgba(201, 164, 92, 0.8));
 }
 
+/* Horizontal touch strips (mobile persona / lens chips) */
+.civ-root .civ-scroll-x {
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+.civ-root .civ-scroll-x::-webkit-scrollbar {
+  display: none;
+}
+
 .civ-root .civ-animate-fade {
   animation: civ-fade-in 160ms ease-out both;
 }
@@ -443,6 +454,14 @@
     animation: none;
   }
 }
+}
+
+/* iOS Safari zooms the page when focusing form controls under 16px (unlayered to beat utilities) */
+@media (max-width: 767px) {
+  .civ-root input,
+  .civ-root select {
+    font-size: 16px;
+  }
 }
 
 /* ---------- Modal & Drawer Animations ---------- */
