@@ -74,6 +74,26 @@ function fmtDistWithName(km: number | null | undefined, name: string | null | un
   return name ? `${km.toFixed(1)} km · ${name}` : `${km.toFixed(1)} km`
 }
 
+function fmtHubSummary(
+  min: number | null | undefined,
+  name: string | null | undefined,
+  extras: string[],
+) {
+  const parts: string[] = []
+  if (min != null && !Number.isNaN(min)) parts.push(`约 ${Math.round(min)} 分钟`)
+  if (name) parts.push(name)
+  if (!parts.length) return "—"
+  const base = parts.join(" · ")
+  return extras.length ? `${base}（${extras.join(" · ")}）` : base
+}
+
+function fmtHighwayAccess(min: number | null | undefined, km: number | null | undefined) {
+  const parts: string[] = []
+  if (min != null && !Number.isNaN(min)) parts.push(`约 ${Math.round(min)} 分钟`)
+  if (km != null && !Number.isNaN(km)) parts.push(`${km.toFixed(1)} km`)
+  return parts.length ? parts.join(" · ") : "—"
+}
+
 export function CoreSnapshotGrid({ detail, isPage }: { detail: Detail; isPage: boolean }) {
   const housingPrimary =
     detail.housing_price_county != null && !Number.isNaN(detail.housing_price_county)
@@ -104,7 +124,10 @@ export function CoreSnapshotGrid({ detail, isPage }: { detail: Detail; isPage: b
     {
       icon: TrainFront,
       title: "高铁与三甲医疗",
-      primary: `高铁 ${fmtDistWithName(detail.hsr_distance_km, detail.nearest_hsr_name)}`,
+      primary:
+        detail.hsr_drive_min != null && !Number.isNaN(detail.hsr_drive_min) && detail.hsr_hub_name
+          ? `高铁 约${Math.round(detail.hsr_drive_min)}分钟 · ${detail.hsr_hub_name}`
+          : `高铁 ${fmtDistWithName(detail.hsr_distance_km, detail.nearest_hsr_name)}`,
       sub: `三甲 ${fmtDistWithName(detail.tertiary_hospital_km, detail.nearest_tertiary_hospital)}`,
     },
   ]
@@ -274,10 +297,37 @@ export function MetricRankBadge({ tier }: { tier?: MetricRankTier }) {
 }
 
 export function AccessAndMedicalCard({ detail }: { detail: Detail }) {
+  const hsrExtras: string[] = []
+  if (detail.hsr_daily_trains != null && !Number.isNaN(detail.hsr_daily_trains)) {
+    hsrExtras.push(`${Math.round(detail.hsr_daily_trains)} 班/日`)
+  }
+  if (detail.hsr_direct_cities != null && !Number.isNaN(detail.hsr_direct_cities)) {
+    hsrExtras.push(`直达 ${Math.round(detail.hsr_direct_cities)} 城`)
+  }
+  const airportExtras: string[] = []
+  if (detail.airport_throughput_pax != null && !Number.isNaN(detail.airport_throughput_pax)) {
+    airportExtras.push(`年吞吐 ${fmtMetric("airport_throughput_pax", detail.airport_throughput_pax)}人次`)
+  }
+
   const rows: { key: string; label: string; value: string; span2?: boolean }[] = [
+    {
+      key: "hsr_drive_min",
+      label: "优选高铁枢纽",
+      value: fmtHubSummary(detail.hsr_drive_min, detail.hsr_hub_name, hsrExtras),
+    },
     { key: "hsr_distance_km", label: "最近高铁 / 动车站", value: fmtDistWithName(detail.hsr_distance_km, detail.nearest_hsr_name) },
     { key: "rail_distance_km", label: "最近普速 / 客运火车站", value: fmtDistWithName(detail.rail_distance_km, detail.nearest_rail_name) },
+    {
+      key: "airport_drive_min",
+      label: "优选民航机场",
+      value: fmtHubSummary(detail.airport_drive_min, detail.airport_hub_name, airportExtras),
+    },
     { key: "airport_distance_km", label: "最近民航航班机场", value: fmtDistWithName(detail.airport_distance_km, detail.airport_name) },
+    {
+      key: "highway_drive_min",
+      label: "最近高速出入口",
+      value: fmtHighwayAccess(detail.highway_drive_min, detail.highway_distance_km),
+    },
     {
       key: "tertiary_hospitals",
       label: "本县核验三甲医院数",
@@ -290,7 +340,6 @@ export function AccessAndMedicalCard({ detail }: { detail: Detail }) {
       key: "tertiary_hospital_km",
       label: "最近核验三甲医院",
       value: fmtDistWithName(detail.tertiary_hospital_km, detail.nearest_tertiary_hospital),
-      span2: true,
     },
   ]
   return (
@@ -301,7 +350,7 @@ export function AccessAndMedicalCard({ detail }: { detail: Detail }) {
           交通枢纽与三甲医疗可达性
         </h3>
         <p className="text-xs text-muted-foreground mt-0.5">
-          12306在营客运/高铁站、民航机场与核验三甲医院球面直线距离（非驾车路网耗时）。
+          交通连接度综合优选高铁枢纽车次与直达能力、机场吞吐量、高速出入口实际驾车耗时；最近站点与三甲医院为球面直线距离。
         </p>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-sm">

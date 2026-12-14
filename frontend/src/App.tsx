@@ -243,10 +243,6 @@ export default function App() {
             setPageView(null)
             setTab("rank")
           }}
-          onNavigateSources={() => {
-            setPageView(null)
-            setTab("sources")
-          }}
           onNavigateCiv={openCivMap}
         />
 

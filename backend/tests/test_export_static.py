@@ -31,6 +31,9 @@ CONTRACT_FIELDS = {
     "urban_rate_county", "urban_rate_city", "gdp_county", "gdp_pc_county",
     "disp_income_urban_county", "hospital_beds_county", "ntl_dn_city",
     "rail_distance_km", "nearest_rail_name", "hsr_distance_km", "nearest_hsr_name",
+    "hsr_hub_name", "hsr_drive_min", "hsr_daily_trains", "hsr_direct_cities",
+    "airport_hub_name", "airport_drive_min", "airport_throughput_pax",
+    "highway_distance_km", "highway_drive_min",
     "tertiary_hospitals", "tertiary_hospital_km", "nearest_tertiary_hospital",
     "typhoon_count_50y", "typhoon_max_wind_ms", "seismic_intensity", "seismic_pga",
     "scenic_5a", "scenic_4a_plus", "scenic_a_count",
@@ -263,6 +266,61 @@ class StaticExportTests(unittest.TestCase):
             cols = {r[1] for r in conn.execute("PRAGMA table_info(counties)")}
         self.assertNotIn("score_obsolete", cols)
         self.assertTrue(CONTRACT_FIELDS.issubset(cols))
+
+    def test_transport_hub_scoring_and_missing_redistribution(self):
+        import numpy as np
+        m_path = Path(__file__).resolve().parents[1] / "pipeline" / "04_compute_metrics.py"
+        spec = importlib.util.spec_from_file_location("compute_metrics", m_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        proc_dir = Path(self.temp.name) / "proc"
+        proc_dir.mkdir()
+        (proc_dir / "rail_hub_stats.json").write_text(json.dumps({
+            "stations": [
+                {"id": "HUB", "name": "核心枢纽站", "lat": 31.2, "lng": 121.3,
+                 "daily_g_trains": 300, "daily_dc_trains": 80, "daily_hsr_trains": 380,
+                 "daily_total_trains": 380, "direct_cities": 160, "direct_capitals": 24},
+                {"id": "TINY", "name": "支线小站", "lat": 27.8, "lng": 99.7,
+                 "daily_g_trains": 0, "daily_dc_trains": 4, "daily_hsr_trains": 4,
+                 "daily_total_trains": 4, "direct_cities": 3, "direct_capitals": 1},
+            ],
+        }), encoding="utf-8")
+        (proc_dir / "airport_hub_stats.json").write_text(json.dumps({
+            "airports": [
+                {"id": "SHA", "iata": "SHA", "name": "上海虹桥国际机场", "lat": 31.2, "lng": 121.33, "throughput_pax": 48000000},
+                {"id": "DIG", "iata": "DIG", "name": "迪庆香格里拉机场", "lat": 27.79, "lng": 99.68, "throughput_pax": 400000},
+            ],
+        }), encoding="utf-8")
+        (proc_dir / "transport_routing.json").write_text(json.dumps({
+            "counties": {
+                "320583": {
+                    "highway_distance_km": 4.0, "highway_drive_min": 8.0,
+                    "hsr_candidates": [{"id": "HUB", "name": "核心枢纽站", "drive_min": 14.0}],
+                    "rail_candidates": [{"id": "HUB", "name": "核心枢纽站", "drive_min": 14.0}],
+                    "airport_candidates": [{"id": "SHA", "name": "上海虹桥国际机场", "drive_min": 42.0}],
+                },
+                "533401": {
+                    "highway_distance_km": None, "highway_drive_min": None,
+                    "hsr_candidates": [{"id": "TINY", "name": "支线小站", "drive_min": 10.0}],
+                    "rail_candidates": [{"id": "TINY", "name": "支线小站", "drive_min": 10.0}],
+                    "airport_candidates": [{"id": "DIG", "name": "迪庆香格里拉机场", "drive_min": 12.0}],
+                },
+            },
+        }), encoding="utf-8")
+
+        out = mod._compute_transport_metrics(
+            ["320583", "533401"],
+            np.array([31.38, 27.82]), np.array([120.98, 99.70]), np.array([1.01, 1.30]),
+            np.array([5.0, 6.0]), np.array([5.0, 6.0]), np.array([40.0, 8.0]),
+            data_dir=proc_dir,
+        )
+        # Major hub must clearly outscore remote feeder hub even when feeder is closer
+        self.assertGreater(out["u_trans"][0], out["u_trans"][1] + 0.25)
+        # Missing highway for 533401 must redistribute weights instead of producing NaN
+        self.assertFalse(np.isnan(out["u_trans"][1]))
+        self.assertEqual(out["hsr_hub_name"][0], "核心枢纽站")
+        self.assertEqual(int(out["airport_throughput_pax"][0]), 48000000)
 
 
 if __name__ == "__main__":

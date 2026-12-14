@@ -324,7 +324,7 @@ export const LENS_CONFIGS: Record<CivLensId, LensConfig> = {
     id: "transport",
     label: "高铁联通",
     shortLabel: "交通",
-    description: "高铁站、火车站与民航机场通达评分",
+    description: "高铁枢纽能级、机场吞吐、高速与驾车通达评分",
     accent: "#e8a848",
     stops: ["#212836", "#354e6b", "#4e7c94", "#c99b4f", "#f7d97e"],
     lowLabel: "偏远",

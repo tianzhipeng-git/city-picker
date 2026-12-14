@@ -25,8 +25,12 @@ const SHOW_KEYS = [
   "muggy_days",
   "housing_price_county",
   "hsr_distance_km",
+  "hsr_drive_min",
+  "hsr_daily_trains",
   "tertiary_hospital_km",
   "airport_distance_km",
+  "airport_drive_min",
+  "highway_distance_km",
   "typhoon_count_50y",
   "eq_count_50y",
 ]

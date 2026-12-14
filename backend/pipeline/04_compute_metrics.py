@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import sqlite3
 import sys
@@ -33,6 +34,10 @@ NEW_COUNTY_COLS = [
     ("score_climate", "REAL"), ("score_climate_winter", "REAL"), ("score_climate_summer", "REAL"),
     ("score_medical", "REAL"), ("score_transport", "REAL"), ("score_cost", "REAL"),
     ("score_livability", "REAL"), ("score_safety", "REAL"),
+    ("hsr_hub_name", "TEXT"), ("hsr_drive_min", "REAL"),
+    ("hsr_daily_trains", "INTEGER"), ("hsr_direct_cities", "INTEGER"),
+    ("airport_hub_name", "TEXT"), ("airport_drive_min", "REAL"), ("airport_throughput_pax", "INTEGER"),
+    ("highway_distance_km", "REAL"), ("highway_drive_min", "REAL"),
     ("cost_tier", "TEXT"), ("cost_is_imputed", "INTEGER"), ("osm_completeness", "REAL"),
     ("cluster_id", "INTEGER"), ("cluster_name", "TEXT"), ("pca_x", "REAL"), ("pca_y", "REAL"),
     ("is_pareto", "INTEGER"), ("insight_tags", "TEXT"),
@@ -92,6 +97,214 @@ def impute_by_province(values: np.ndarray, prov_codes: list[str]) -> np.ndarray:
 
 def exp_kernel(d: np.ndarray, d0: float) -> np.ndarray:
     return np.exp(-np.maximum(0.0, d) / d0)
+
+
+def plateau_decay(t_min: float, t_free: float, t_50: float) -> float:
+    if not math.isfinite(t_min) or t_min < 0.0:
+        return math.nan
+    excess = max(0.0, t_min - t_free)
+    return 1.0 / (1.0 + (excess / t_50) ** 2)
+
+
+def _haversine_vec(lat1: float, lng1: float, lat2: np.ndarray, lng2: np.ndarray) -> np.ndarray:
+    r_lat1 = math.radians(lat1)
+    r_lng1 = math.radians(lng1)
+    dlat = np.radians(lat2) - r_lat1
+    dlng = np.radians(lng2) - r_lng1
+    a = np.sin(dlat * 0.5) ** 2 + math.cos(r_lat1) * np.cos(np.radians(lat2)) * (np.sin(dlng * 0.5) ** 2)
+    return 2.0 * 6371.0 * np.arcsin(np.clip(np.sqrt(a), 0.0, 1.0))
+
+
+def _hsr_hub_weight(st: dict[str, Any]) -> float:
+    g = float(st.get("daily_g_trains") or 0)
+    dc = float(st.get("daily_dc_trains") or 0)
+    weighted_trains = g + 0.65 * dc
+    if weighted_trains <= 0:
+        return 0.0
+    f_train = min(1.0, math.log1p(weighted_trains) / math.log1p(350.0))
+    cities = float(st.get("direct_cities") or 0)
+    capitals = float(st.get("direct_capitals") or 0)
+    f_net = 0.65 * min(1.0, math.log1p(cities) / math.log1p(150.0)) + 0.35 * min(1.0, capitals / 20.0)
+    return 0.15 + 0.85 * (0.55 * f_train + 0.45 * f_net)
+
+
+def _conv_rail_weight(st: dict[str, Any]) -> float:
+    tot = float(st.get("daily_total_trains") or 0)
+    if tot <= 0:
+        return 0.0
+    return 0.25 + 0.75 * min(1.0, math.log1p(tot) / math.log1p(80.0))
+
+
+def _airport_hub_weight(ap: dict[str, Any]) -> float:
+    pax = float(ap.get("throughput_pax") or 0)
+    if pax <= 0:
+        return 0.25
+    lo, hi = math.log(30_000.0), math.log(50_000_000.0)
+    norm = max(0.0, min(1.0, (math.log(max(10_000.0, pax)) - lo) / (hi - lo)))
+    return 0.18 + 0.82 * norm
+
+
+def _gravity_score(utils: list[float], w2: float = 0.12, w3: float = 0.05) -> float:
+    if not utils:
+        return math.nan
+    s = sorted(utils, reverse=True)
+    val = s[0] + (w2 * s[1] if len(s) > 1 else 0.0) + (w3 * s[2] if len(s) > 2 else 0.0)
+    return min(1.0, val)
+
+
+def _load_json_if_exists(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _compute_transport_metrics(
+    codes: list[str], lat: np.ndarray, lng: np.ndarray, terrain_detour: np.ndarray,
+    hsr_km: np.ndarray, rail_km: np.ndarray, air_km: np.ndarray,
+    data_dir: Path | None = None,
+) -> dict[str, Any]:
+    n = len(codes)
+    proc_dir = data_dir or (PROJECT_ROOT / "data" / "processed")
+    stations = (_load_json_if_exists(proc_dir / "rail_hub_stats.json") or {}).get("stations") or []
+    airports = (_load_json_if_exists(proc_dir / "airport_hub_stats.json") or {}).get("airports") or []
+    routing = (_load_json_if_exists(proc_dir / "transport_routing.json") or {}).get("counties") or {}
+
+    res: dict[str, Any] = {
+        "u_trans": np.full(n, np.nan), "u_hsr": np.full(n, np.nan),
+        "hsr_hub_name": [None] * n, "hsr_drive_min": np.full(n, np.nan),
+        "hsr_daily_trains": np.full(n, np.nan), "hsr_direct_cities": np.full(n, np.nan),
+        "airport_hub_name": [None] * n, "airport_drive_min": np.full(n, np.nan),
+        "airport_throughput_pax": np.full(n, np.nan),
+        "highway_distance_km": np.full(n, np.nan), "highway_drive_min": np.full(n, np.nan),
+    }
+
+    if not stations and not airports:
+        for i in range(n):
+            dt = float(terrain_detour[i])
+            u_h = plateau_decay(float(hsr_km[i]) * dt / 55.0 * 60.0, 15.0, 45.0) * 0.65 if not np.isnan(hsr_km[i]) else math.nan
+            u_r = plateau_decay(float(rail_km[i]) * dt / 55.0 * 60.0, 15.0, 40.0) * 0.60 if not np.isnan(rail_km[i]) else math.nan
+            u_a = plateau_decay(float(air_km[i]) * dt / 65.0 * 60.0, 20.0, 65.0) * 0.65 if not np.isnan(air_km[i]) else math.nan
+            u_rail = (
+                min(1.0, max(u_h, 0.45 * u_r) + 0.05 * min(u_h, u_r))
+                if not math.isnan(u_h) and not math.isnan(u_r)
+                else (u_h if not math.isnan(u_h) else (0.45 * u_r if not math.isnan(u_r) else math.nan))
+            )
+            res["u_hsr"][i] = u_h
+            parts = [(w, v) for w, v in ((0.52, u_rail), (0.32, u_a)) if not math.isnan(v)]
+            if parts:
+                res["u_trans"][i] = sum(w * v for w, v in parts) / sum(w for w, _ in parts)
+        return res
+
+    def _index_hubs(items: list[dict], w_fn, id_keys: tuple[str, ...], name_keys: tuple[str, ...]):
+        by_id, by_name, valid = {}, {}, []
+        for raw in items:
+            if raw.get("lat") is None or raw.get("lng") is None:
+                continue
+            w = w_fn(raw)
+            if w <= 0:
+                continue
+            hub = {**raw, "_w": w}
+            for k in id_keys:
+                if raw.get(k):
+                    by_id[str(raw[k])] = hub
+            for k in name_keys:
+                if raw.get(k):
+                    by_name[str(raw[k])] = hub
+            valid.append(hub)
+        lats = np.array([float(h["lat"]) for h in valid], dtype=float) if valid else np.empty(0)
+        lngs = np.array([float(h["lng"]) for h in valid], dtype=float) if valid else np.empty(0)
+        return valid, lats, lngs, by_id, by_name
+
+    hsr_idx = _index_hubs(stations, _hsr_hub_weight, ("id",), ("name",))
+    conv_idx = _index_hubs(stations, _conv_rail_weight, ("id",), ("name",))
+    ap_idx = _index_hubs(airports, _airport_hub_weight, ("id", "iata", "icao"), ("name", "name_en"))
+
+    def _vnum(val: Any) -> float | None:
+        if val is None or isinstance(val, bool):
+            return None
+        fv = float(val)
+        return fv if math.isfinite(fv) and fv >= 0.0 else None
+
+    def _eval_mode(
+        rc_cands: list[dict], idx_tuple, lat_i: float, lng_i: float, has_coord: bool, dt: float,
+        radius_km: float, speed_kmh: float, t_free: float, t_50: float,
+    ) -> list[tuple[float, float, dict[str, Any]]]:
+        hubs, hlats, hlngs, by_id, by_name = idx_tuple
+        scored: list[tuple[float, float, dict[str, Any]]] = []
+        for cand in rc_cands or []:
+            cid, cname = cand.get("id"), cand.get("name")
+            hub = by_id.get(str(cid)) if cid is not None else None
+            if hub is None and cname is not None:
+                hub = by_name.get(str(cname))
+            t_min = _vnum(cand.get("drive_min"))
+            if hub is not None and t_min is not None:
+                scored.append((hub["_w"] * plateau_decay(t_min, t_free, t_50), t_min, hub))
+        if not scored and has_coord and hubs:
+            dists = _haversine_vec(lat_i, lng_i, hlats, hlngs)
+            picks = np.flatnonzero(dists <= radius_km)
+            if len(picks) == 0:
+                picks = np.array([int(np.argmin(dists))])
+            for j in picks:
+                hub = hubs[int(j)]
+                t_min = float(dists[int(j)]) * dt / speed_kmh * 60.0
+                scored.append((hub["_w"] * plateau_decay(t_min, t_free, t_50), t_min, hub))
+        scored.sort(key=lambda x: (-x[0], x[1]))
+        return scored
+
+    for i in range(n):
+        rc = routing.get(codes[i]) or {}
+        dt = float(terrain_detour[i])
+        has_coord = not (np.isnan(lat[i]) or np.isnan(lng[i]))
+        li, gi = (float(lat[i]), float(lng[i])) if has_coord else (0.0, 0.0)
+
+        hsr_sc = _eval_mode(rc.get("hsr_candidates"), hsr_idx, li, gi, has_coord, dt, 200.0, 55.0, 15.0, 45.0)
+        u_hsr = _gravity_score([x[0] for x in hsr_sc], 0.12, 0.05) if hsr_sc else math.nan
+        if hsr_sc:
+            _, bt, bs = hsr_sc[0]
+            res["hsr_hub_name"][i] = str(bs["name"])
+            res["hsr_drive_min"][i] = round(bt, 1)
+            res["hsr_daily_trains"][i] = float(bs.get("daily_hsr_trains") or 0)
+            res["hsr_direct_cities"][i] = float(bs.get("direct_cities") or 0)
+        res["u_hsr"][i] = u_hsr
+
+        conv_sc = _eval_mode(rc.get("rail_candidates"), conv_idx, li, gi, has_coord, dt, 150.0, 55.0, 15.0, 40.0)
+        u_conv = _gravity_score([x[0] for x in conv_sc], 0.10, 0.0) if conv_sc else math.nan
+        u_rail = (
+            min(1.0, max(u_hsr, 0.45 * u_conv) + 0.05 * min(u_hsr, u_conv))
+            if not math.isnan(u_hsr) and not math.isnan(u_conv)
+            else (u_hsr if not math.isnan(u_hsr) else (0.45 * u_conv if not math.isnan(u_conv) else math.nan))
+        )
+
+        air_sc = _eval_mode(rc.get("airport_candidates"), ap_idx, li, gi, has_coord, dt, 300.0, 65.0, 20.0, 65.0)
+        u_air = _gravity_score([x[0] for x in air_sc], 0.12, 0.05) if air_sc else math.nan
+        if air_sc:
+            _, bt, ba = air_sc[0]
+            res["airport_hub_name"][i] = str(ba.get("name") or ba.get("name_en") or "")
+            res["airport_drive_min"][i] = round(bt, 1)
+            pax = _vnum(ba.get("throughput_pax"))
+            if pax is not None:
+                res["airport_throughput_pax"][i] = pax
+
+        hwy_km, hwy_min = _vnum(rc.get("highway_distance_km")), _vnum(rc.get("highway_drive_min"))
+        if hwy_km is not None:
+            res["highway_distance_km"][i] = round(hwy_km, 1)
+        if hwy_min is not None:
+            res["highway_drive_min"][i] = round(hwy_min, 1)
+            u_hwy = plateau_decay(hwy_min, 10.0, 25.0)
+        elif hwy_km is not None:
+            est = hwy_km * dt / 50.0 * 60.0
+            res["highway_drive_min"][i] = round(est, 1)
+            u_hwy = plateau_decay(est, 10.0, 25.0)
+        else:
+            u_hwy = math.nan
+
+        parts = [(w, v) for w, v in ((0.52, u_rail), (0.32, u_air), (0.16, u_hwy)) if not math.isnan(v)]
+        if parts:
+            res["u_trans"][i] = sum(w * v for w, v in parts) / sum(w for w, _ in parts)
+    return res
 
 
 def log1p_pos(x: np.ndarray) -> np.ndarray:
@@ -225,9 +438,8 @@ def apply_to_db(conn: sqlite3.Connection) -> dict[str, Any]:
 
     relief_pos = np.maximum(0.0, np.nan_to_num(relief, nan=50.0))
     terrain_detour = 1.0 + 0.60 * (relief_pos / (relief_pos + 300.0))
-    k_hsr = exp_kernel(hsr_km * terrain_detour, 30.0)
-    k_rail = exp_kernel(rail_km * terrain_detour, 25.0)
-    k_air = exp_kernel(air_km * terrain_detour, 75.0)
+    trans = _compute_transport_metrics(codes, lat, lng, terrain_detour, hsr_km, rail_km, air_km)
+    k_hsr = np.where(~np.isnan(trans["u_hsr"]), trans["u_hsr"], exp_kernel(hsr_km * terrain_detour, 30.0))
     k_3a = exp_kernel(hosp3a_km, 45.0)
     p_eff, cost_is_imputed, cost_tier = _fit_cost_prior(
         price_county, new_price_county, price_city, prov_codes, types, pop_raw,
@@ -257,7 +469,7 @@ def apply_to_db(conn: sqlite3.Connection) -> dict[str, Any]:
     has_beds = ~np.isnan(beds_county) & ~np.isnan(pop_raw) & (pop_raw > 0)
     beds_norm = np.where(has_beds, np.clip((beds_county / np.where(has_beds, pop_raw / 1000.0, 1.0)) / 8.0, 0.0, 1.0), 0.50)
     s_med = fuse_score(0.72 * k_3a + 0.20 * np.clip(log1p_pos(np.nan_to_num(hosp3a_cnt, nan=0.0)) / np.log(6.0), 0.0, 1.0) + 0.08 * beds_norm)
-    s_trans = fuse_score(0.55 * k_hsr + 0.15 * k_rail + 0.30 * k_air)
+    s_trans = fuse_score(trans["u_trans"])
 
     c_price = 1.0 - np.clip((np.log(p_eff) - np.log(2200.0)) / (np.log(32000.0) - np.log(2200.0)), 0.0, 1.0)
     has_pop = ~np.isnan(pop_raw) & (pop_raw > 0)
@@ -282,15 +494,24 @@ def apply_to_db(conn: sqlite3.Connection) -> dict[str, Any]:
     s_safe = fuse_score(1.0 - (0.40 * r_eq + 0.30 * r_ty + 0.30 * r_geo))
 
     opt = lambda arr, idx: None if np.isnan(arr[idx]) else float(arr[idx])  # noqa: E731
+    opt_int = lambda arr, idx: None if np.isnan(arr[idx]) else int(round(float(arr[idx])))  # noqa: E731
     conn.executemany(
         "UPDATE counties SET score_climate=?, score_climate_winter=?, score_climate_summer=?, "
         "score_medical=?, score_transport=?, score_cost=?, score_livability=?, score_safety=?, "
+        "hsr_hub_name=?, hsr_drive_min=?, hsr_daily_trains=?, hsr_direct_cities=?, "
+        "airport_hub_name=?, airport_drive_min=?, airport_throughput_pax=?, "
+        "highway_distance_km=?, highway_drive_min=?, "
         "cost_tier=?, cost_is_imputed=?, osm_completeness=?, "
         "pop_density=CASE WHEN area_km2>0 AND population>0 THEN ROUND(population*1.0/area_km2,1) ELSE pop_density END "
         "WHERE code=?",
         [
             (opt(s_clim, i), opt(s_clim_win, i), opt(s_clim_sum, i),
              opt(s_med, i), opt(s_trans, i), opt(s_cost, i), opt(s_live, i), opt(s_safe, i),
+             trans["hsr_hub_name"][i], opt(trans["hsr_drive_min"], i),
+             opt_int(trans["hsr_daily_trains"], i), opt_int(trans["hsr_direct_cities"], i),
+             trans["airport_hub_name"][i], opt(trans["airport_drive_min"], i),
+             opt_int(trans["airport_throughput_pax"], i),
+             opt(trans["highway_distance_km"], i), opt(trans["highway_drive_min"], i),
              cost_tier[i], int(cost_is_imputed[i]), float(osm_comp[i]), codes[i])
             for i in range(n)
         ],

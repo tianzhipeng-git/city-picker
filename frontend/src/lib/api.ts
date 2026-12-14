@@ -87,8 +87,17 @@ export interface CountyItem {
   nearest_rail_name: string | null
   hsr_distance_km: number | null
   nearest_hsr_name: string | null
+  hsr_hub_name: string | null
+  hsr_drive_min: number | null
+  hsr_daily_trains: number | null
+  hsr_direct_cities: number | null
   airport_distance_km: number | null
   airport_name: string | null
+  airport_hub_name: string | null
+  airport_drive_min: number | null
+  airport_throughput_pax: number | null
+  highway_distance_km: number | null
+  highway_drive_min: number | null
   nearest_airport_km: number | null
   rail_stations: number | null
   tertiary_hospitals: number | null

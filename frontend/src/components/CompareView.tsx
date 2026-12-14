@@ -34,6 +34,19 @@ const distRow = (label: string, kmKey: keyof CountyItem, nameKey: keyof CountyIt
   },
 })
 
+const driveRow = (label: string, minKey: keyof CountyItem, nameKey: keyof CountyItem): RowDef => ({
+  type: "custom",
+  label,
+  unit: "分钟",
+  better: "low",
+  numVal: (it) => (it[minKey] as number | null) ?? null,
+  render: (it) => {
+    const min = it[minKey] as number | null
+    const name = it[nameKey] as string | null
+    return min == null || Number.isNaN(min) ? "—" : `${Math.round(min)}${name ? ` (${name})` : ""}`
+  },
+})
+
 const GROUPS: { title: string; rows: RowDef[] }[] = [
   {
     title: "六维正交评分、生活原型与亮点画像",
@@ -116,9 +129,27 @@ const GROUPS: { title: string; rows: RowDef[] }[] = [
   {
     title: "交通与三甲医疗可达性",
     rows: [
+      driveRow("优选高铁枢纽(驾车)", "hsr_drive_min", "hsr_hub_name"),
+      { type: "metric", key: "hsr_daily_trains", better: "high" },
+      { type: "metric", key: "hsr_direct_cities", better: "high" },
       distRow("最近高铁/动车站", "hsr_distance_km", "nearest_hsr_name"),
       distRow("最近客运火车站", "rail_distance_km", "nearest_rail_name"),
+      driveRow("优选民航机场(驾车)", "airport_drive_min", "airport_hub_name"),
+      { type: "metric", key: "airport_throughput_pax", better: "high" },
       distRow("最近航班机场", "airport_distance_km", "airport_name"),
+      {
+        type: "custom",
+        label: "最近高速出入口",
+        unit: "分钟",
+        better: "low",
+        numVal: (it) => it.highway_drive_min,
+        render: (it) => {
+          const min = it.highway_drive_min
+          const km = it.highway_distance_km
+          if (min == null || Number.isNaN(min)) return km == null || Number.isNaN(km) ? "—" : `${km.toFixed(1)} km`
+          return km != null && !Number.isNaN(km) ? `${Math.round(min)} (${km.toFixed(1)}km)` : `${Math.round(min)}`
+        },
+      },
       {
         type: "custom",
         label: "本县三甲医院数",
@@ -485,7 +516,7 @@ export function CompareView({
             {renderTable("max-h-[75dvh]")}
 
             <p className="text-xs text-muted-foreground leading-5">
-              注：高铁/火车站、机场与三甲医院距离均为球面直线距离；台风与地震为50年历史记录而非风险预测；点击城市名可打开完整详情与平替推荐。
+              注：优选高铁/机场及高速出入口耗时为路网驾车估算，最近站点与三甲医院距离为球面直线距离；台风与地震为50年历史记录而非风险预测；点击城市名可打开完整详情与平替推荐。
             </p>
           </>
         )}
@@ -537,7 +568,7 @@ export function CompareView({
           )}
 
           <p className="text-xs text-muted-foreground leading-5">
-            注：高铁/火车站、机场与三甲医院距离均为球面直线距离；台风与地震为50年历史记录而非风险预测；点击表头县名可打开完整详情。
+            注：优选高铁/机场及高速出入口耗时为路网驾车估算，最近站点与三甲医院距离为球面直线距离；台风与地震为50年历史记录而非风险预测；点击表头县名可打开完整详情。
           </p>
         </div>
       </SheetContent>

@@ -1,15 +1,12 @@
-import { ArrowRight, Compass, Dices, Hexagon, Maximize2, X } from "lucide-react"
-import { Badge } from "@/components/ui/badge"
+import { Compass, Dices, Hexagon, Maximize2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { CountyItem, MetaInfo } from "@/lib/api"
 
 export function AppHeader({
   onNavigateHome,
-  onNavigateSources,
   onNavigateCiv,
 }: {
   onNavigateHome: () => void
-  onNavigateSources: () => void
   onNavigateCiv?: () => void
 }) {
   return (
@@ -41,10 +38,6 @@ export function AppHeader({
             文明游戏风地图
           </a>
         )}
-        <Badge variant="outline" className="hidden sm:inline-flex">县域六维评分计划</Badge>
-        <Button variant="ghost" size="sm" onClick={onNavigateSources}>
-          数据说明 <ArrowRight data-icon="inline-end" />
-        </Button>
       </div>
     </header>
   )

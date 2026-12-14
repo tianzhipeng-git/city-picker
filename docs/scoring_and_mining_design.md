@@ -8,11 +8,11 @@
 
 ### 1.1 非线性变换与稳健分位数对齐
 
-1. **距离指数衰减核**：对球面距离指标 $d \ge 0$（km），转换为可达效用 $K(d; d_0) = \exp(-d / d_0) \in (0, 1]$，各指标半衰尺度常数 $d_0$ 固定如下：
-   - 最近高铁/动车站距离 `hsr_distance_km`：$d_0 = 30.0$
-   - 最近在营普速客运站距离 `rail_distance_km`：$d_0 = 25.0$
-   - 最近定期航班机场距离 `airport_distance_km`：$d_0 = 75.0$
-   - 最近三级甲等医院距离 `tertiary_hospital_km`：$d_0 = 45.0$
+1. **距离/耗时衰减核**：
+   - 医疗直线距离指数衰减核：对球面距离 $d \ge 0$（km），$K(d; d_0) = \exp(-d / d_0) \in (0, 1]$，最近三级甲等医院距离 `tertiary_hospital_km` 取 $d_0 = 45.0$；
+   - 交通驾车耗时平台 S 曲线衰减核：对驾车耗时 $t \ge 0$（分钟），在近距舒适平台 $t_{\text{free}}$ 内不扣分（避免市内 2 km 与 10 km 的人为失真），超出平台后按二次有理核平滑衰减（半衰点位于 $t = t_{\text{free}} + t_{50}$）：
+     $$K_{\text{hub}}(t;\, t_{\text{free}},\, t_{50}) = \frac{1}{1 + \left(\dfrac{\max(0,\, t - t_{\text{free}})}{t_{50}}\right)^2}$$
+     各交通子项参数固定为：高铁站 $(15, 45)$（60 分钟半衰）、普速客运站 $(15, 40)$、民航机场 $(20, 65)$（85 分钟半衰）、高速出入口 $(10, 25)$（35 分钟半衰）。
 2. **长尾计数对数压缩**：对右偏计数指标 $x \ge 0$，采用 $L(x) = \ln(1 + \max(0, x))$。
 3. **稳健分位数-物理幅度融合映射 $S(u)$**：对任意原始效用向量 $u$（越大越优），在全库有效非空集合 $\{u_j\}_{j=1}^M$ 上计算：
    - 2%–98% 缩尾线性归一值：$\tilde{u}_i = \operatorname{clip}\!\left(\frac{u_i - P_{0.02}(u)}{P_{0.98}(u) - P_{0.02}(u)},\, 0,\, 1\right)$
@@ -76,8 +76,20 @@ $$u_{\text{med}} = 0.72 \cdot K(\text{tertiary\_hospital\_km}; 45) + 0.20 \cdot 
 经 $S(u_{\text{med}})$ 映射为 `score_medical`。
 
 #### 3. 交通连接度（`score_transport`）
-$$u_{\text{trans}} = 0.55 \cdot K(\text{hsr\_distance\_km}; 30) + 0.15 \cdot K(\text{rail\_distance\_km}; 25) + 0.30 \cdot K(\text{airport\_distance\_km}; 75)$$
-经 $S(u_{\text{trans}})$ 映射为 `score_transport`。
+基于「枢纽能级 × 真实驾车耗时平台衰减 × 多枢纽引力叠加」构建，消除单最近站点偏差、支线小站/小机场虚高及高铁普铁双重计分问题：
+- **高铁枢纽权重 $W_{\text{hsr}}(s)$**：由 12306 GTFS 运行图统计各客运站日均 G 字头车次 $g$、D/C 字头车次 $dc$、直达城市数 $C_{\text{city}}$ 与直达省会/直辖市数 $C_{\text{cap}}$，令加权车次 $T = g + 0.65\,dc$：
+  $$f_{\text{train}} = \operatorname{clip}\!\left(\frac{\ln(1+T)}{\ln 351}, 0, 1\right),\quad f_{\text{net}} = 0.65\operatorname{clip}\!\left(\frac{\ln(1+C_{\text{city}})}{\ln 151}, 0, 1\right) + 0.35\operatorname{clip}\!\left(\frac{C_{\text{cap}}}{20}, 0, 1\right)$$
+  $$W_{\text{hsr}}(s) = 0.15 + 0.85 \cdot (0.55 f_{\text{train}} + 0.45 f_{\text{net}})$$
+- **普速铁路权重 $W_{\text{conv}}(s)$**：$W_{\text{conv}}(s) = 0.25 + 0.75 \operatorname{clip}\!\left(\frac{\ln(1 + \text{daily\_total\_trains})}{\ln 81}, 0, 1\right)$。
+- **民航机场权重 $W_{\text{air}}(a)$**：基于民航局年度旅客吞吐量 $\text{pax}$（人次）对数映射（3 万至 5000 万人次）：
+  $$W_{\text{air}}(a) = 0.18 + 0.82 \cdot \operatorname{clip}\!\left(\frac{\ln(\max(10^4, \text{pax})) - \ln(3\times 10^4)}{\ln(5\times 10^7) - \ln(3\times 10^4)}, 0, 1\right)$$
+- **多枢纽引力与首选枢纽**：对县域候选枢纽（优先使用路网真实驾车耗时 `drive_min`，无路网覆盖时按地形迂回系数估算耗时），计算单枢纽效用 $u_{i,h} = W(h) \cdot K_{\text{hub}}(t_{i,h})$，按降序排列 $u_{(1)} \ge u_{(2)} \ge u_{(3)}$：
+  - 高铁效用 $U_{\text{hsr},i} = \min(1,\, u_{(1)} + 0.12 u_{(2)} + 0.05 u_{(3)})$，并持久化首选高铁枢纽 `hsr_hub_name`、`hsr_drive_min`、`hsr_daily_trains`、`hsr_direct_cities`；
+  - 普铁效用 $U_{\text{conv},i} = \min(1,\, u_{(1)} + 0.10 u_{(2)})$；
+  - 铁路综合效用（普铁仅作兜底与边际加成，消除同站重复计分）：$U_{\text{rail},i} = \min\!\big(1,\, \max(U_{\text{hsr},i},\, 0.45 U_{\text{conv},i}) + 0.05 \min(U_{\text{hsr},i},\, U_{\text{conv},i})\big)$；
+  - 航空效用 $U_{\text{air},i} = \min(1,\, u_{(1)} + 0.12 u_{(2)} + 0.05 u_{(3)})$，并持久化首选机场 `airport_hub_name`、`airport_drive_min`、`airport_throughput_pax`；
+  - 高速公路可达性：$U_{\text{hwy},i} = K_{\text{hub}}(\text{highway\_drive\_min}_i;\, 10, 25)$，持久化 `highway_distance_km` 与 `highway_drive_min`。
+- **缺失重分配合成**：在 $\{U_{\text{rail}}, U_{\text{air}}, U_{\text{hwy}}\}$ 的有效非空子集上按基础权重 $(0.52, 0.32, 0.16)$ 归一化加权合成 $u_{\text{trans}}$，经 $S(u_{\text{trans}})$ 映射为 `score_transport`。
 
 #### 4. 居住性价比（`score_cost`）
 - 房价亲民度：$C_{\text{price}} = 1 - \operatorname{clip}\!\left(\frac{\ln p_i^{\text{eff}} - \ln 2200}{\ln 32000 - \ln 2200}, 0, 1\right)$
@@ -176,6 +188,9 @@ $$D_M(i, j) = \sqrt{(v_i - v_j)^\top \Omega (v_i - v_j)}, \quad \text{sim}_{\tex
 - **新增列**：
   - `score_climate REAL`、`score_climate_winter REAL`、`score_climate_summer REAL`
   - `score_medical REAL`、`score_transport REAL`、`score_cost REAL`、`score_livability REAL`、`score_safety REAL`
+  - `hsr_hub_name TEXT`、`hsr_drive_min REAL`、`hsr_daily_trains INTEGER`、`hsr_direct_cities INTEGER`
+  - `airport_hub_name TEXT`、`airport_drive_min REAL`、`airport_throughput_pax INTEGER`
+  - `highway_distance_km REAL`、`highway_drive_min REAL`
   - `cost_tier TEXT`、`cost_is_imputed INTEGER`、`osm_completeness REAL`
   - `cluster_id INTEGER`、`cluster_name TEXT`、`pca_x REAL`、`pca_y REAL`
   - `is_pareto INTEGER`、`insight_tags TEXT`（JSON 数组字符串，如 `'["清凉孤岛","深呼吸氧吧"]'`）
