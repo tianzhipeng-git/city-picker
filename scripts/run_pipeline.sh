@@ -57,6 +57,7 @@ case "$mode" in
     uv run python pipeline/04_compute_metrics.py
     checkpoint_wal
     export_static
+    build_civ_map
     ;;
   enrich)
     apply_phase4_step 11
@@ -69,6 +70,7 @@ case "$mode" in
     uv run python pipeline/04_compute_metrics.py
     checkpoint_wal
     export_static
+    build_civ_map
     ;;
   apply_phase4)
     apply_phase4_step 11
@@ -79,12 +81,14 @@ case "$mode" in
     uv run python pipeline/04_compute_metrics.py
     checkpoint_wal
     export_static
+    build_civ_map
     ;;
   score_and_mine)
     uv run python pipeline/03b_fetch_climate_meteostat.py
     uv run python pipeline/04_compute_metrics.py
     checkpoint_wal
     export_static
+    build_civ_map
     ;;
   export)
     shift
@@ -108,6 +112,7 @@ case "$mode" in
     uv run python pipeline/04_compute_metrics.py
     checkpoint_wal
     export_static
+    build_civ_map
     ;;
   legacy_poi)
     uv run python pipeline/05_fetch_poi_wikidata.py

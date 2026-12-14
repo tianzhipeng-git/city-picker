@@ -236,10 +236,29 @@ def _export_details(conn: sqlite3.Connection, codes: list[str], detail_dir: Path
     return len(codes)
 
 
+# Sibling static artifacts in out_dir built by separate pipeline steps (e.g. build_civ_map.py)
+PRESERVED_ENTRIES = frozenset({"civ-map.json"})
+
+
+def _preserve_sibling_entries(tmp_dir: Path, out_dir: Path) -> None:
+    if not out_dir.exists():
+        return
+    for name in PRESERVED_ENTRIES:
+        src = out_dir / name
+        if not src.exists():
+            continue
+        dst = tmp_dir / name
+        if src.is_dir():
+            shutil.copytree(src, dst)
+        else:
+            shutil.copy2(src, dst)
+
+
 def _atomic_swap_dir(tmp_dir: Path, out_dir: Path) -> None:
     if not out_dir.exists():
         os.replace(tmp_dir, out_dir)
         return
+    _preserve_sibling_entries(tmp_dir, out_dir)
     old_dir = out_dir.parent / f".{out_dir.name}.old.{os.getpid()}"
     if old_dir.exists():
         shutil.rmtree(old_dir)

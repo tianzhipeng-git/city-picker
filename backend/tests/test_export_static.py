@@ -322,6 +322,17 @@ class StaticExportTests(unittest.TestCase):
         self.assertEqual(out["hsr_hub_name"][0], "核心枢纽站")
         self.assertEqual(int(out["airport_throughput_pax"][0]), 48000000)
 
+    def test_export_preserves_unmanaged_files(self):
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        civ_map = self.out_dir / "civ-map.json"
+        civ_map.write_text('{"meta":{"ok":true}}', encoding="utf-8")
+
+        export_mod.export_static(db_path=self.db_path, out_dir=self.out_dir)
+
+        self.assertTrue(civ_map.is_file())
+        self.assertEqual(civ_map.read_text(encoding="utf-8"), '{"meta":{"ok":true}}')
+        self.assertTrue((self.out_dir / "counties.json").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -113,6 +113,7 @@ class ProductionReadinessTests(unittest.TestCase):
             self.assertEqual(len(counties["rows"]), 2978)
             detail_files = list((static_dir / "detail").glob("*.json"))
             self.assertEqual(len(detail_files), 2978)
+            self.assertTrue((static_dir / "civ-map.json").is_file())
 
 
 if __name__ == "__main__":
