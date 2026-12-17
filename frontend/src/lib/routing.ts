@@ -17,17 +17,25 @@ export const ASC_SORTS = new Set([
   "eq_count_50y",
 ])
 
+export const CIV_MAP_PATH = "/civ-map/"
+
 export type PageView =
   | { kind: "detail"; code: string }
   | { kind: "compare" }
-  | { kind: "civ" }
   | null
+
+export function isLegacyCivHash(rawHash: string): boolean {
+  const h = rawHash.replace(/^#/, "")
+  return h === "civ" || h.startsWith("civ/")
+}
+
+export function buildCivMapUrl(personaId?: string): string {
+  if (!personaId || personaId === "custom") return CIV_MAP_PATH
+  return `${CIV_MAP_PATH}?persona=${encodeURIComponent(personaId)}`
+}
 
 export function parseLocationHash(rawHash: string): { tab?: string; pageView: PageView } {
   const h = rawHash.replace(/^#/, "")
-  if (h === "civ" || h.startsWith("civ/")) {
-    return { pageView: { kind: "civ" } }
-  }
   if (h.startsWith("county/")) {
     const code = decodeURIComponent(h.slice("county/".length)).trim()
     if (code) return { pageView: { kind: "detail", code } }
@@ -38,16 +46,13 @@ export function parseLocationHash(rawHash: string): { tab?: string; pageView: Pa
 }
 
 export function getTargetHash(pageView: PageView, tab: string): string {
-  if (pageView?.kind === "civ") return "civ"
   if (pageView?.kind === "detail") return `county/${pageView.code}`
   if (pageView?.kind === "compare") return "compare"
   return tab
 }
 
-/** Hash / query segment for location bar when on #civ (no main-site filter query). */
 export function buildLocationUrl(pageView: PageView, tab: string, search: string): string {
   const hash = getTargetHash(pageView, tab)
-  if (pageView?.kind === "civ") return `#${hash}`
   return search ? `?${search}#${hash}` : `#${hash}`
 }
 

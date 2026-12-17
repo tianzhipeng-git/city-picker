@@ -4,10 +4,10 @@ import type { CountyItem, MetaInfo } from "@/lib/api"
 
 export function AppHeader({
   onNavigateHome,
-  onNavigateCiv,
+  civHref,
 }: {
   onNavigateHome: () => void
-  onNavigateCiv?: () => void
+  civHref?: string
 }) {
   return (
     <header className="site-header">
@@ -24,13 +24,9 @@ export function AppHeader({
         <span>养老与躺平小城探索</span>
       </a>
       <div className="flex items-center gap-2.5">
-        {onNavigateCiv && (
+        {civHref && (
           <a
-            href="#civ"
-            onClick={(e) => {
-              e.preventDefault()
-              onNavigateCiv()
-            }}
+            href={civHref}
             className="inline-flex items-center gap-1.5 rounded-full border border-[#c9a45c]/70 bg-gradient-to-b from-[#25374b] to-[#142130] px-3 py-1.5 text-xs font-semibold tracking-wide text-[#ecd08e] shadow-sm transition-all hover:border-[#ecd08e] hover:from-[#304760] hover:to-[#1b2c40] hover:text-[#faf3df]"
             title="进入文明游戏风中国六边形地图"
           >

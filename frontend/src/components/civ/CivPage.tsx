@@ -78,7 +78,7 @@ export default function CivPage({
 
   useEffect(() => {
     const prevTitle = document.title
-    document.title = "华夏文明沙盘 · 文明 VI 风格中国六边形地图 | 栖居"
+    document.title = "华夏文明沙盘 · 文明 VI 风格中国县域六边形地图 | 栖居"
     return () => {
       document.title = prevTitle
     }

@@ -21,10 +21,10 @@ import { readPreferences, queryParams, matchScore } from "@/lib/preferences"
 import {
   ASC_SORTS,
   buildAppSearchString,
+  buildCivMapUrl,
   buildLocationUrl,
-  civPersonaToMain,
   describeActiveFilters,
-  mainPersonaToCiv,
+  isLegacyCivHash,
   parseLocationHash,
   readInitialCompareCodes,
   type PageView,
@@ -38,7 +38,6 @@ const MapView = lazy(() => import("@/components/MapView"))
 const StatsView = lazy(() => import("@/components/StatsView"))
 const SourcesView = lazy(() => import("@/components/SourcesView"))
 const RandomDrawDialog = lazy(() => import("@/components/RandomDrawDialog"))
-const CivPage = lazy(() => import("@/components/civ/CivPage"))
 
 const PAGE_SIZE = 12
 
@@ -59,9 +58,6 @@ export default function App() {
   const [randomDrawOpen, setRandomDrawOpen] = useState(false)
   const [tab, setTab] = useState(initialRoute.tab ?? "rank")
   const [mapFocus, setMapFocus] = useState<MapFocusPoint | null>(null)
-  const [mainReturnTab, setMainReturnTab] = useState(() =>
-    initialRoute.pageView?.kind === "civ" ? "rank" : (initialRoute.tab ?? "rank"),
-  )
 
   useEffect(() => {
     if (meta) return
@@ -98,6 +94,11 @@ export default function App() {
 
   useEffect(() => {
     const onHashOrPop = () => {
+      if (isLegacyCivHash(location.hash)) {
+        const persona = new URLSearchParams(location.search).get("persona") ?? undefined
+        location.replace(buildCivMapUrl(persona))
+        return
+      }
       const parsed = parseLocationHash(location.hash)
       setPageView(parsed.pageView)
       if (parsed.tab) setTab(parsed.tab)
@@ -131,25 +132,6 @@ export default function App() {
     setCompareOpen(false)
     setPageView({ kind: "compare" })
     history.pushState({ fullPage: true }, "", `?${buildSearchString}#compare`)
-  }
-
-  const openCivMap = () => {
-    setMainReturnTab(tab)
-    setDetailCode(null)
-    setCompareOpen(false)
-    setPageView({ kind: "civ" })
-    history.pushState({ fullPage: true, civEntry: true }, "", buildLocationUrl({ kind: "civ" }, tab, buildSearchString))
-  }
-
-  const exitCivMap = () => {
-    const returnTab = mainReturnTab
-    setPageView(null)
-    setTab(returnTab)
-    if (history.state?.fullPage) {
-      history.back()
-      return
-    }
-    history.replaceState(null, "", buildLocationUrl(null, returnTab, buildSearchString))
   }
 
   const closeFullPage = () => {
@@ -201,39 +183,8 @@ export default function App() {
   useDocumentSeo({
     isCompare: pageView?.kind === "compare",
     personaLabel: activePersonaLabel,
-    disabled: pageView?.kind === "detail" || pageView?.kind === "civ" || Boolean(detailCode),
+    disabled: pageView?.kind === "detail" || Boolean(detailCode),
   })
-
-  const syncCivPersona = (civId: Parameters<typeof civPersonaToMain>[0]) => {
-    const mainId = civPersonaToMain(civId)
-    const p = mainId ? PERSONAS.find((item) => item.id === mainId) : undefined
-    if (p && filters.persona !== p.id) {
-      changeFilters({ ...filters, weights: { ...p.weights }, climate_mode: p.climate_mode, persona: p.id })
-    }
-  }
-
-  if (pageView?.kind === "civ") {
-    return (
-      <TooltipProvider delayDuration={200}>
-        <ErrorBoundary key="civ-page" inline onReset={exitCivMap} title="华夏文明沙盘加载异常">
-          <Suspense
-            fallback={
-              <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0c233a] text-[#ecd08e]">
-                正在展开华夏文明沙盘…
-              </div>
-            }
-          >
-            <CivPage
-              initialPersona={mainPersonaToCiv(filters.persona)}
-              onSyncPersona={syncCivPersona}
-              onOpenCounty={openFullDetail}
-              onExitCiv={exitCivMap}
-            />
-          </Suspense>
-        </ErrorBoundary>
-      </TooltipProvider>
-    )
-  }
 
   return (
     <TooltipProvider delayDuration={200}>
@@ -243,7 +194,7 @@ export default function App() {
             setPageView(null)
             setTab("rank")
           }}
-          onNavigateCiv={openCivMap}
+          civHref={buildCivMapUrl(filters.persona)}
         />
 
         <main className="main-shell">

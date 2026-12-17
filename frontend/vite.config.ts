@@ -14,6 +14,10 @@ export default defineConfig({
   build: {
     target: "es2022",
     rolldownOptions: {
+      input: {
+        main: path.resolve(import.meta.dirname, "index.html"),
+        "civ-map": path.resolve(import.meta.dirname, "civ-map/index.html"),
+      },
       output: {
         codeSplitting: {
           groups: [
