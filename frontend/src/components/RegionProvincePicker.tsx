@@ -224,17 +224,24 @@ export function RegionProvincePicker({
           aria-label="按区域或省份多选筛选"
           aria-expanded={open}
           className={cn(
-            "inline-flex h-9 shrink-0 items-center justify-between gap-1.5 rounded-xl border border-border/80 bg-background/70 px-3 text-xs transition-all outline-none select-none hover:border-primary/40 hover:bg-secondary/45 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:text-sm",
+            "inline-flex h-9 shrink-0 items-center justify-between gap-1 rounded-xl border border-border/80 bg-background/70 px-2.5 text-xs transition-all outline-none select-none hover:border-primary/40 hover:bg-secondary/45 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:gap-1.5 sm:px-3 sm:text-sm",
             hasSelection && "border-primary/55 bg-primary/[0.08] font-medium text-primary hover:bg-primary/[0.11]",
             className
           )}
         >
-          <span className="inline-flex min-w-0 items-center gap-1.5">
+          <span className="inline-flex min-w-0 items-center gap-1 sm:gap-1.5">
             <MapPin
               className={cn("size-3.5 shrink-0", hasSelection ? "text-primary" : "text-muted-foreground")}
               aria-hidden="true"
             />
-            <span className="max-w-[140px] truncate">{triggerText}</span>
+            <span className="max-w-[78px] truncate sm:max-w-[140px]">
+              {hasSelection ? triggerText : (
+                <>
+                  <span className="sm:hidden">区域</span>
+                  <span className="hidden sm:inline">{triggerText}</span>
+                </>
+              )}
+            </span>
           </span>
           <ChevronDown
             className={cn(

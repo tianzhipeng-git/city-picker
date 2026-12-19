@@ -88,31 +88,31 @@ export function FilterBar({
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      {/* 吸顶主筛选控制条 */}
-      <div className="filter-command-bar sticky top-3 z-30 rounded-2xl border border-border/85 bg-card/92 p-2.5 shadow-[0_8px_28px_rgba(36,60,54,0.07)] backdrop-blur-md">
-        <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
+    <div className="flex flex-col gap-2.5 sm:gap-3">
+      {/* 吸顶主筛选控制条：移动端严守单行紧凑高度 */}
+      <div className="filter-command-bar sticky top-2 z-30 rounded-2xl border border-border/85 bg-card/94 p-2 shadow-[0_6px_22px_rgba(36,60,54,0.07)] backdrop-blur-md sm:top-3 sm:p-2.5">
+        <div className="flex flex-nowrap items-center gap-1.5 sm:flex-wrap sm:gap-2 lg:flex-nowrap">
           {/* 即时搜索框 */}
-          <div className="relative min-w-[180px] flex-1">
+          <div className="relative min-w-0 flex-1 sm:min-w-[180px]">
             <Search
-              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground sm:left-3"
               aria-hidden="true"
             />
             <Input
               id="county-search"
               type="search"
               aria-label="搜索县市、省份或区划代码"
-              placeholder="搜县市、省份或区划代码…"
+              placeholder="搜县市、省份或代码…"
               value={filters.q}
               onChange={(e) => set({ q: e.target.value })}
-              className="h-9 rounded-xl border-border/80 bg-background/75 pl-9 pr-8 text-sm shadow-none focus-visible:bg-card"
+              className="h-9 rounded-xl border-border/80 bg-background/75 pl-8 pr-7 text-xs shadow-none focus-visible:bg-card sm:pl-9 sm:pr-8 sm:text-sm"
             />
             {filters.q && (
               <button
                 type="button"
                 aria-label="清空搜索关键词"
                 onClick={() => set({ q: "" })}
-                className="absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:right-2"
               >
                 <X className="size-3.5" />
               </button>
@@ -199,7 +199,7 @@ export function FilterBar({
             </SelectContent>
           </Select>
 
-          {/* 帕累托前沿一键切换 */}
+          {/* 帕累托前沿一键切换（桌面端直出，移动端并入下方单行快捷胶囊） */}
           <Tooltip>
             <TooltipTrigger asChild>
               <button
@@ -207,7 +207,7 @@ export function FilterBar({
                 aria-pressed={filters.pareto_only}
                 onClick={() => set({ pareto_only: !filters.pareto_only })}
                 className={cn(
-                  "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium whitespace-nowrap transition-all sm:text-[13px]",
+                  "hidden h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium whitespace-nowrap transition-all sm:inline-flex sm:text-[13px]",
                   filters.pareto_only
                     ? "border-amber-600/50 bg-amber-500/14 text-amber-950 shadow-xs"
                     : "border-border/80 bg-background/70 text-foreground hover:border-primary/40 hover:bg-secondary/50"
@@ -245,14 +245,15 @@ export function FilterBar({
             type="button"
             variant={rangeCount > 0 ? "default" : "outline"}
             onClick={onOpenDrawer}
-            className="h-9 shrink-0 gap-1.5 rounded-xl px-3.5 text-xs sm:text-[13px]"
+            className="h-9 shrink-0 gap-1 rounded-xl px-2.5 text-xs sm:gap-1.5 sm:px-3.5 sm:text-[13px]"
           >
             <SlidersHorizontal className="size-3.5" aria-hidden="true" />
-            <span>全部筛选</span>
+            <span className="sm:hidden">筛选</span>
+            <span className="hidden sm:inline">全部筛选</span>
             {(rangeCount > 0 || hardCount > 0) && (
               <span
                 className={cn(
-                  "inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums leading-none",
+                  "inline-flex min-w-4.5 items-center justify-center rounded-full px-1 py-0.5 text-[10px] font-semibold tabular-nums leading-none sm:min-w-5 sm:px-1.5",
                   rangeCount > 0
                     ? "bg-primary-foreground/20 text-primary-foreground"
                     : "bg-primary/12 text-primary"
@@ -265,9 +266,24 @@ export function FilterBar({
         </div>
       </div>
 
-      {/* 一键场景快捷门槛 */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-1 text-[11px] font-medium text-muted-foreground">快捷门槛</span>
+      {/* 一键场景快捷门槛：移动端单行横向滑动，桌面端自动换行 */}
+      <div className="no-scrollbar -mx-4 flex flex-nowrap items-center gap-1.5 overflow-x-auto overscroll-x-contain px-4 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+        <span className="mr-1 hidden text-[11px] font-medium text-muted-foreground sm:inline">快捷门槛</span>
+        {/* 移动端专属帕累托前沿快捷胶囊 */}
+        <button
+          type="button"
+          aria-pressed={filters.pareto_only}
+          onClick={() => set({ pareto_only: !filters.pareto_only })}
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-all sm:hidden",
+            filters.pareto_only
+              ? "border-amber-600/60 bg-amber-500/15 text-amber-950 shadow-xs"
+              : "border-border/80 bg-card text-foreground/85"
+          )}
+        >
+          <Sparkles className={cn("size-3", filters.pareto_only ? "text-amber-700" : "text-primary")} aria-hidden="true" />
+          <span>帕累托前沿</span>
+        </button>
         {QUICK_FILTER_PRESETS.map((preset) => {
           const active = filters.ranges[preset.metric] === preset.value
           return (
@@ -278,7 +294,7 @@ export function FilterBar({
                   aria-pressed={active}
                   onClick={() => toggleQuickPreset(preset.metric, preset.value)}
                   className={cn(
-                    "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-all",
+                    "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs whitespace-nowrap transition-all",
                     active
                       ? "border-primary bg-primary text-primary-foreground shadow-xs"
                       : "border-border/80 bg-card text-foreground/85 hover:border-primary/45 hover:bg-secondary/50 hover:text-foreground"
@@ -322,34 +338,35 @@ export function FilterBar({
         </div>
       )}
 
-      {/* 结果统计与排序栏 */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-          <h2 className="text-base font-semibold text-foreground sm:text-lg">
-            发现你的下一站
+      {/* 结果统计与排序栏：移动端单行左右对齐 */}
+      <div className="flex items-center justify-between gap-2 pt-0.5 sm:pt-1">
+        <div className="flex min-w-0 items-baseline gap-x-2">
+          <h2 className="truncate text-sm font-semibold text-foreground sm:text-lg">
+            <span className="hidden sm:inline">发现你的下一站</span>
+            <span className="sm:hidden">匹配</span>
             <span
               className={cn(
-                "ml-2 inline-block font-semibold tabular-nums text-primary transition-opacity",
+                "mx-1 inline-block font-semibold tabular-nums text-primary transition-opacity sm:ml-2 sm:mr-0",
                 isPending && "opacity-60"
               )}
             >
               {loading ? "…" : total.toLocaleString("zh-CN")}
             </span>
-            <span className="ml-1 text-xs font-normal text-muted-foreground">座小城</span>
+            <span className="text-xs font-normal text-muted-foreground sm:ml-1">座小城</span>
           </h2>
-          <span className="hidden text-xs text-muted-foreground sm:inline">
+          <span className="hidden text-xs text-muted-foreground md:inline">
             · 按 {activeSortLabel}{order === "desc" ? "由高到低" : "由低到高"}
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <Select
             value={sort}
             onValueChange={(v) => onChangeSort(v, ASC_SORTS.has(v) ? "asc" : "desc")}
           >
             <SelectTrigger
               aria-label="排序指标"
-              className="h-8 rounded-lg border-border/85 bg-card text-xs sm:text-sm"
+              className="h-8 max-w-[132px] rounded-lg border-border/85 bg-card text-xs sm:max-w-none sm:text-sm [&_[data-slot=select-value]]:truncate"
             >
               <SelectValue />
             </SelectTrigger>
@@ -370,17 +387,17 @@ export function FilterBar({
             size="sm"
             onClick={onToggleOrder}
             aria-label={order === "asc" ? "当前升序，点击切换为降序" : "当前降序，点击切换为升序"}
-            className="h-8 gap-1.5 rounded-lg bg-card px-2.5 text-xs"
+            className="h-8 gap-1 rounded-lg bg-card px-2 text-xs sm:gap-1.5 sm:px-2.5"
           >
             {order === "asc" ? (
               <>
                 <ArrowUpNarrowWide className="size-3.5 text-primary" aria-hidden="true" />
-                <span>升序</span>
+                <span className="hidden sm:inline">升序</span>
               </>
             ) : (
               <>
                 <ArrowDownWideNarrow className="size-3.5 text-primary" aria-hidden="true" />
-                <span>降序</span>
+                <span className="hidden sm:inline">降序</span>
               </>
             )}
           </Button>

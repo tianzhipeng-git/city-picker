@@ -181,6 +181,12 @@ button:not(:disabled), summary { cursor: pointer; }
   scrollbar-color: rgba(36, 100, 79, 0.24) transparent;
   scrollbar-gutter: stable;
 }
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
 
 /* 全宽三列小城卡片网格 */
 .city-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
@@ -212,8 +218,8 @@ button:not(:disabled), summary { cursor: pointer; }
 @media(min-width:1540px) { .main-shell,.site-header,.site-footer { max-width:1580px; } }
 @media(max-width:1200px) { .city-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:1050px) { .main-shell { padding:0 24px; } .site-header { padding:16px 24px; } .hero { grid-template-columns:1.35fr 0.65fr; } .hero-copy { padding:24px 26px; } }
-@media(max-width:720px) { .city-grid { grid-template-columns:1fr; } .hero { grid-template-columns:1fr; min-height:0; position:relative; margin-top:2px; } .hero-copy { padding:22px 20px; } .hero-art { position:absolute; inset:0; opacity:.14; min-height:0; } .art-caption { display:none; } }
-@media(max-width:640px) { .site-header { padding:14px 16px; } .brand-sub,.site-header>div>[data-slot=badge] { display:none; } .main-shell { padding:0 16px; } .hero-description { color:var(--foreground); } .hero-stats { gap:16px; } .workspace-nav { align-items:flex-start; flex-wrap:wrap; } .pagination { flex-direction:column; align-items:center; } .compare-dock { gap:10px; flex-wrap:wrap; width:calc(100% - 28px); } .site-footer { padding:28px 18px 150px; flex-direction:column; } }
+@media(max-width:720px) { .city-grid { grid-template-columns:1fr; } .hero { grid-template-columns:1fr; min-height:0; position:relative; margin:0 0 14px; border-radius:18px; } .hero-copy { padding:16px 18px; } .hero h1 { font-size:clamp(17px,4.9vw,20px); line-height:1.35; letter-spacing:0.3px; } .hero-art { position:absolute; inset:0; opacity:.16; min-height:0; } .art-caption { display:none; } }
+@media(max-width:640px) { .site-header { padding:12px 16px; } .brand strong { font-size:20px; letter-spacing:3px; } .brand-sub,.site-header>div>[data-slot=badge] { display:none; } .main-shell { padding:0 16px; } .hero-description { color:var(--foreground); } .hero-stats { gap:16px; } .workspace-nav { padding-bottom:10px; margin-bottom:12px; } .pagination { flex-direction:column; align-items:center; } .compare-dock { gap:10px; flex-wrap:wrap; width:calc(100% - 28px); } .site-footer { padding:28px 18px 150px; flex-direction:column; } }
 @media(prefers-reduced-motion:reduce) { .city-card, .weight-mixer-collapse { transition:none !important; } }
 
 /* 栖居一签：宣纸签卡与朱红印章动效 */

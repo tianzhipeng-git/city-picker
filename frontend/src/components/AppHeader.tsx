@@ -51,15 +51,32 @@ export function HeroBanner({
   return (
     <section className="hero">
       <div className="hero-copy">
-        <p className="eyebrow">A PLACE TO CALL YOUR OWN · 中国县域康养与躺平选择器</p>
+        <p className="eyebrow hidden sm:block">A PLACE TO CALL YOUR OWN · 中国县域康养与躺平选择器</p>
         <h1>
           换一种节奏，找一座<span>心安的小城。</span>
         </h1>
-        <p className="hero-description">
+        <p className="hero-description hidden sm:block">
           汇集全国县域温湿体感、三甲医疗、高铁联通、居住房价与山水风物，基于可溯源公开数据与六维正交评分，帮你轻松筛出理想的养老、躺平与候鸟旅居目的地。
         </p>
 
-        <div className="mt-5 flex flex-wrap items-center gap-x-7 gap-y-4">
+        {/* 移动端精简元信息 + 摇一签单行布局 */}
+        <div className="mt-3 flex items-center justify-between gap-2 sm:hidden">
+          <p className="text-[11px] tabular-nums text-foreground/75">
+            <strong className="font-semibold text-foreground">{meta?.total.toLocaleString("zh-CN") ?? "2,978"}</strong> 县域 · 6维评分 ·{" "}
+            <strong className="font-semibold text-primary">{meta?.pareto_count?.toLocaleString("zh-CN") ?? "609"}</strong> 前沿
+          </p>
+          <Button
+            size="sm"
+            onClick={onOpenRandomDraw}
+            className="h-7 shrink-0 gap-1.5 rounded-full px-3 text-[11px] font-medium shadow-xs"
+          >
+            <Dices className="size-3.5" aria-hidden="true" />
+            摇一签
+          </Button>
+        </div>
+
+        {/* 桌面端统计与 CTA */}
+        <div className="mt-5 hidden flex-wrap items-center gap-x-7 gap-y-4 sm:flex">
           <div className="hero-stats">
             <div>
               <strong className="tabular-nums">{meta?.total.toLocaleString("zh-CN") ?? "2,978"}</strong>

@@ -265,13 +265,13 @@ export default function App() {
 
               <Tabs value={tab} onValueChange={setTab}>
                 <div className="workspace-nav">
-                  <TabsList className="h-9 rounded-xl bg-muted/90 p-1">
-                    <TabsTrigger value="rank" className="rounded-lg px-3.5 text-xs sm:text-sm">探索小城</TabsTrigger>
-                    <TabsTrigger value="map" className="rounded-lg px-3.5 text-xs sm:text-sm">地图漫游</TabsTrigger>
-                    <TabsTrigger value="stats" className="rounded-lg px-3.5 text-xs sm:text-sm">原型与分布</TabsTrigger>
-                    <TabsTrigger value="sources" className="rounded-lg px-3.5 text-xs sm:text-sm">数据来源</TabsTrigger>
+                  <TabsList className="grid h-9 w-full grid-cols-4 rounded-xl bg-muted/90 p-1 sm:inline-flex sm:w-fit">
+                    <TabsTrigger value="rank" className="rounded-lg px-2 text-xs sm:px-3.5 sm:text-sm">探索小城</TabsTrigger>
+                    <TabsTrigger value="map" className="rounded-lg px-2 text-xs sm:px-3.5 sm:text-sm">地图漫游</TabsTrigger>
+                    <TabsTrigger value="stats" className="rounded-lg px-2 text-xs sm:px-3.5 sm:text-sm">原型分布</TabsTrigger>
+                    <TabsTrigger value="sources" className="rounded-lg px-2 text-xs sm:px-3.5 sm:text-sm">数据来源</TabsTrigger>
                   </TabsList>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="hidden items-center gap-2 sm:flex">
                     <SharePosterButton
                       payload={{
                         kind: "ranking",
@@ -291,7 +291,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <TabsContent value="rank" className="flex flex-col gap-5">
+                <TabsContent value="rank" className="flex flex-col gap-3 sm:gap-5">
                   <PersonaSection
                     filters={filters}
                     activePersonaLabel={activePersonaLabel}
@@ -403,6 +403,26 @@ export default function App() {
                           </Button>
                         </div>
                       </nav>
+                    )}
+                    {total > 0 && (
+                      <div className="flex justify-center pt-1 sm:hidden">
+                        <SharePosterButton
+                          payload={{
+                            kind: "ranking",
+                            personaLabel: activePersonaLabel,
+                            climateLabel: activeClimateLabel,
+                            filterSummary,
+                            total,
+                            items,
+                            climateMode: filters.climate_mode,
+                            shareUrl: "",
+                          }}
+                          label="生成偏好推荐海报"
+                          size="sm"
+                          variant="outline"
+                          disabled={loading || items.length === 0}
+                        />
+                      </div>
                     )}
                   </section>
 
