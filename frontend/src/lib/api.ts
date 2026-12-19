@@ -343,6 +343,7 @@ export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> 
   }
 }
 
+let countiesStoreCache: CountiesStore | null = null
 let countiesStorePromise: Promise<CountiesStore> | null = null
 let metaPromise: Promise<MetaInfo> | null = null
 let sourcesPromise: Promise<{ total: number; items: SourceInfo[] }> | null = null
@@ -351,6 +352,7 @@ let clustersPromise: Promise<ClustersResponse> | null = null
 const detailPromiseCache = new Map<string, Promise<CountyDetailPayload>>()
 
 export function resetStaticDataCache(): void {
+  countiesStoreCache = null
   countiesStorePromise = null
   metaPromise = null
   sourcesPromise = null
@@ -362,13 +364,26 @@ export function resetStaticDataCache(): void {
 function loadCountiesStore(): Promise<CountiesStore> {
   if (!countiesStorePromise) {
     countiesStorePromise = getJson<ColumnarCountiesPayload>("/data/counties.json")
-      .then(decodeCountiesPayload)
+      .then((payload) => {
+        const store = decodeCountiesPayload(payload)
+        countiesStoreCache = store
+        return store
+      })
       .catch((err: unknown) => {
         countiesStorePromise = null
         throw err
       })
   }
   return countiesStorePromise
+}
+
+/** 静态索引已就绪时同步执行内存查询，避免筛选与滑块拖动产生闪烁或延迟 */
+export function queryCountiesSync(
+  params: Record<string, string | number | undefined>,
+): ListResponse | null {
+  if (!countiesStoreCache) return null
+  const parsed = parseCountyQuery(params)
+  return queryCountiesList(countiesStoreCache, parsed)
 }
 
 function loadMeta(): Promise<MetaInfo> {

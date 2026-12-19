@@ -56,7 +56,7 @@ interface RangeFilterPredicate {
 export interface ParsedCountyQuery {
   q: string
   qLower: string
-  province: string
+  provinces: Set<string>
   type: string
   climateMode: ClimateMode
   page: number
@@ -231,7 +231,13 @@ export function parseCountyQuery(
     throw new ApiError("搜索关键词不能超过 100 个字符", 400)
   }
 
-  const province = readRawParam(params, "province") ?? ""
+  const rawProvinces = readRawParam(params, "provinces") ?? readRawParam(params, "province") ?? ""
+  const provinces = new Set(
+    rawProvinces
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  )
   const type = readRawParam(params, "type") ?? ""
   const sort = readRawParam(params, "sort") ?? "lying_index"
   const orderRaw = (readRawParam(params, "order") ?? "desc").toLowerCase()
@@ -308,7 +314,7 @@ export function parseCountyQuery(
   return {
     q,
     qLower: q.toLowerCase(),
-    province,
+    provinces,
     type,
     climateMode: climateModeRaw,
     page,
@@ -332,7 +338,7 @@ function filterCountyRows(rows: CountyFullRow[], q: ParsedCountyQuery): CountyFu
         (typeof row.province_name === "string" && row.province_name.toLowerCase().includes(q.qLower))
       if (!hit) return false
     }
-    if (q.province && row.province_name !== q.province) return false
+    if (q.provinces.size > 0 && !q.provinces.has(row.province_name)) return false
     if (q.type && row.type !== q.type) return false
     if (q.clusterId !== null && row.cluster_id !== q.clusterId) return false
     if (q.paretoOnly && row.is_pareto !== 1) return false

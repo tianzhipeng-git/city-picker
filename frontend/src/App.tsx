@@ -1,25 +1,22 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react"
-import { Dices, SlidersHorizontal } from "lucide-react"
+import { ChevronLeft, ChevronRight } from "lucide-react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { AppFooter, AppHeader, CompareDock, HeroBanner } from "@/components/AppHeader"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
-import FilterPanel from "@/components/FilterPanel"
+import PersonaSection from "@/components/PersonaSection"
+import FilterBar from "@/components/FilterBar"
+import FilterDrawer from "@/components/FilterDrawer"
 import CountyCards from "@/components/CountyCards"
 import { SharePosterButton } from "@/components/ShareCardDialog"
 import { SeoGuideSection, useDocumentSeo } from "@/components/SeoGuideSection"
-import { PERSONAS, emptyFilters, type Filters } from "@/lib/filters"
+import { PERSONAS, clearHardFilters, type Filters } from "@/lib/filters"
 import { fetchDetail, fetchMeta, type CountyItem, type MetaInfo } from "@/lib/api"
-import { SORT_OPTIONS } from "@/lib/metrics"
-import { readPreferences, queryParams, matchScore } from "@/lib/preferences"
+import { matchScore, queryParams, readPreferences } from "@/lib/preferences"
 import {
-  ASC_SORTS,
   buildAppSearchString,
   buildCivMapUrl,
   buildLocationUrl,
@@ -41,6 +38,18 @@ const RandomDrawDialog = lazy(() => import("@/components/RandomDrawDialog"))
 
 const PAGE_SIZE = 12
 
+function buildPageNumbers(current: number, totalPages: number): (number | "ellipsis")[] {
+  if (totalPages <= 7) return Array.from({ length: totalPages }, (_, i) => i + 1)
+  const items: (number | "ellipsis")[] = [1]
+  if (current > 3) items.push("ellipsis")
+  const start = Math.max(2, current - 1)
+  const end = Math.min(totalPages - 1, current + 1)
+  for (let i = start; i <= end; i++) items.push(i)
+  if (current < totalPages - 2) items.push("ellipsis")
+  items.push(totalPages)
+  return items
+}
+
 export default function App() {
   const initialRoute = useMemo(() => parseLocationHash(location.hash), [])
   const [meta, setMeta] = useState<MetaInfo | null>(null)
@@ -56,6 +65,7 @@ export default function App() {
   const [compareHydrating, setCompareHydrating] = useState(() => readInitialCompareCodes().length > 0)
   const [compareOpen, setCompareOpen] = useState(false)
   const [randomDrawOpen, setRandomDrawOpen] = useState(false)
+  const [filterDrawerOpen, setFilterDrawerOpen] = useState(false)
   const [tab, setTab] = useState(initialRoute.tab ?? "rank")
   const [mapFocus, setMapFocus] = useState<MapFocusPoint | null>(null)
 
@@ -156,12 +166,17 @@ export default function App() {
     () => ({ ...queryParams(filters), page, page_size: PAGE_SIZE, sort, order }),
     [filters, page, sort, order],
   )
-  const { items, total, loading, error: searchError } = useCountySearch(params, retry)
+  const { items, total, loading, isPending, error: searchError } = useCountySearch(params, retry)
   const error = searchError || (!items.length ? metaError : "")
 
   const changeFilters = (next: Filters) => {
     setFilters(next)
     setPage(1)
+  }
+
+  const goToPage = (nextPage: number) => {
+    setPage(nextPage)
+    document.querySelector(".results-anchor")?.scrollIntoView({ behavior: "smooth", block: "start" })
   }
 
   const toggleCompare = (item: CountyItem) =>
@@ -177,8 +192,10 @@ export default function App() {
   }))
 
   const { activePersonaLabel, activeClimateLabel, filterSummary } = describeActiveFilters(filters, meta)
-  const hasHardFilters = Boolean(filterSummary)
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const pageNumbers = useMemo(() => buildPageNumbers(page, pages), [page, pages])
+  const rangeStart = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1
+  const rangeEnd = Math.min(total, page * PAGE_SIZE)
 
   useDocumentSeo({
     isCompare: pageView?.kind === "compare",
@@ -248,22 +265,13 @@ export default function App() {
 
               <Tabs value={tab} onValueChange={setTab}>
                 <div className="workspace-nav">
-                  <TabsList>
-                    <TabsTrigger value="rank">探索小城</TabsTrigger>
-                    <TabsTrigger value="map">地图漫游</TabsTrigger>
-                    <TabsTrigger value="stats">原型与分布</TabsTrigger>
-                    <TabsTrigger value="sources">数据来源</TabsTrigger>
+                  <TabsList className="h-9 rounded-xl bg-muted/90 p-1">
+                    <TabsTrigger value="rank" className="rounded-lg px-3.5 text-xs sm:text-sm">探索小城</TabsTrigger>
+                    <TabsTrigger value="map" className="rounded-lg px-3.5 text-xs sm:text-sm">地图漫游</TabsTrigger>
+                    <TabsTrigger value="stats" className="rounded-lg px-3.5 text-xs sm:text-sm">原型与分布</TabsTrigger>
+                    <TabsTrigger value="sources" className="rounded-lg px-3.5 text-xs sm:text-sm">数据来源</TabsTrigger>
                   </TabsList>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => setRandomDrawOpen(true)}
-                      className="gap-1.5"
-                    >
-                      <Dices className="size-3.5" aria-hidden="true" />
-                      栖居一签
-                    </Button>
+                  <div className="flex flex-wrap items-center gap-2">
                     <SharePosterButton
                       payload={{
                         kind: "ranking",
@@ -283,132 +291,142 @@ export default function App() {
                   </div>
                 </div>
 
-                <TabsContent value="rank">
-                  <section className="preference-intro">
-                    <div className="shrink-0">
-                      <p className="eyebrow">START WITH WHAT MATTERS</p>
-                      <h2>你向往怎样的生活？</h2>
-                      <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
-                        <Badge variant={filters.persona === "custom" ? "default" : "secondary"}>{activePersonaLabel}</Badge>
-                        <Badge variant="outline" className="text-[11px]">{activeClimateLabel}</Badge>
-                      </div>
-                    </div>
-                    <ToggleGroup
-                      type="single"
-                      value={filters.persona === "custom" ? "" : filters.persona}
-                      onValueChange={(v) => {
-                        const p = PERSONAS.find((item) => item.id === v)
-                        if (p) changeFilters({ ...filters, weights: { ...p.weights }, climate_mode: p.climate_mode, persona: p.id })
+                <TabsContent value="rank" className="flex flex-col gap-5">
+                  <PersonaSection
+                    filters={filters}
+                    activePersonaLabel={activePersonaLabel}
+                    activeClimateLabel={activeClimateLabel}
+                    onChange={changeFilters}
+                  />
+
+                  <section className="results-anchor flex flex-col gap-4 scroll-mt-4">
+                    <FilterBar
+                      meta={meta}
+                      filters={filters}
+                      total={total}
+                      loading={loading}
+                      isPending={isPending}
+                      sort={sort}
+                      order={order}
+                      onChangeFilters={changeFilters}
+                      onChangeSort={(nextSort, nextOrder) => {
+                        setSort(nextSort)
+                        setOrder(nextOrder)
+                        setPage(1)
                       }}
-                      className="preset-group"
-                    >
-                      {PERSONAS.map((p) => (
-                        <ToggleGroupItem key={p.id} value={p.id} className="preset-option">
-                          <div className="flex items-center justify-between w-full gap-1">
-                            <strong>{p.label}</strong>
-                            {p.climate_mode !== "all" && (
-                              <span className="text-[10px] rounded bg-primary/10 text-primary px-1.5 py-0.5">
-                                {p.climate_mode === "winter" ? "避寒" : "避暑"}
-                              </span>
-                            )}
-                          </div>
-                          <span>{p.note}</span>
-                        </ToggleGroupItem>
-                      ))}
-                    </ToggleGroup>
-                  </section>
+                      onToggleOrder={() => {
+                        setOrder((prev) => (prev === "asc" ? "desc" : "asc"))
+                        setPage(1)
+                      }}
+                      onOpenDrawer={() => setFilterDrawerOpen(true)}
+                    />
 
-                  <div className="explore-layout">
-                    <aside className="filter-sidebar">
-                      <details open className="filter-disclosure">
-                        <summary>
-                          <SlidersHorizontal size={17} />
-                          筛选与六维偏好
-                        </summary>
-                        <FilterPanel meta={meta} filters={filters} onChange={changeFilters} />
-                      </details>
-                    </aside>
-
-                    <section className="results-section">
-                      <div className="results-toolbar">
-                        <div>
-                          <h2>
-                            发现你的下一站 <span>{loading ? "…" : total.toLocaleString()}</span>
-                          </h2>
-                          <p>当前画像：{activePersonaLabel}（气候口径：{activeClimateLabel}）· 六维正交评分自动重分配缺失项权重。</p>
-                        </div>
-                        <div className="flex gap-2">
-                          <Select
-                            value={sort}
-                            onValueChange={(v) => {
-                              setSort(v)
-                              setOrder(ASC_SORTS.has(v) ? "asc" : "desc")
-                              setPage(1)
+                    {error ? (
+                      <Alert variant="destructive">
+                        <AlertTitle>暂时无法加载</AlertTitle>
+                        <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+                          <span>{error}</span>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setMetaError("")
+                              setRetry((v) => v + 1)
                             }}
                           >
-                            <SelectTrigger aria-label="排序指标">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectGroup>
-                                {SORT_OPTIONS.map((o) => (
-                                  <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
-                                ))}
-                              </SelectGroup>
-                            </SelectContent>
-                          </Select>
-                          <Button variant="outline" size="sm" onClick={() => { setOrder(order === "asc" ? "desc" : "asc"); setPage(1) }}>
-                            {order === "asc" ? "升序 ↑" : "降序 ↓"}
+                            重新加载
+                          </Button>
+                        </AlertDescription>
+                      </Alert>
+                    ) : (
+                      <CountyCards
+                        items={items}
+                        loading={loading}
+                        selected={compare.map((v) => v.code)}
+                        climateMode={filters.climate_mode}
+                        clusters={meta?.clusters}
+                        onSelect={setDetailCode}
+                        onCompare={toggleCompare}
+                        onResetFilters={() => changeFilters(clearHardFilters(filters))}
+                      />
+                    )}
+
+                    {total > 0 && (
+                      <nav className="pagination" aria-label="分页导航">
+                        <span className="tabular-nums">
+                          第 {rangeStart.toLocaleString("zh-CN")}–{rangeEnd.toLocaleString("zh-CN")} 座 · 共{" "}
+                          {total.toLocaleString("zh-CN")} 座
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 gap-1 rounded-lg px-2.5"
+                            disabled={page <= 1 || loading}
+                            onClick={() => goToPage(page - 1)}
+                          >
+                            <ChevronLeft className="size-3.5" aria-hidden="true" />
+                            上一页
+                          </Button>
+                          <div className="hidden items-center gap-1 sm:flex">
+                            {pageNumbers.map((item, idx) =>
+                              item === "ellipsis" ? (
+                                <span key={`e-${idx}`} className="px-1.5 text-muted-foreground">
+                                  …
+                                </span>
+                              ) : (
+                                <Button
+                                  key={item}
+                                  variant={item === page ? "default" : "ghost"}
+                                  size="sm"
+                                  aria-current={item === page ? "page" : undefined}
+                                  onClick={() => goToPage(item)}
+                                  className="h-8 min-w-8 rounded-lg px-2 text-xs tabular-nums"
+                                >
+                                  {item}
+                                </Button>
+                              )
+                            )}
+                          </div>
+                          <span className="px-2 text-xs tabular-nums sm:hidden">
+                            {page} / {pages}
+                          </span>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 gap-1 rounded-lg px-2.5"
+                            disabled={page >= pages || loading}
+                            onClick={() => goToPage(page + 1)}
+                          >
+                            下一页
+                            <ChevronRight className="size-3.5" aria-hidden="true" />
                           </Button>
                         </div>
-                      </div>
+                      </nav>
+                    )}
+                  </section>
 
-                      {hasHardFilters && (
-                        <div className="flex gap-2 flex-wrap mb-4 items-center">
-                          <Badge variant="secondary">{filterSummary}</Badge>
-                          <Button size="sm" variant="ghost" onClick={() => changeFilters(emptyFilters())}>清除筛选</Button>
-                        </div>
-                      )}
-
-                      {error ? (
-                        <Alert variant="destructive">
-                          <AlertTitle>暂时无法加载</AlertTitle>
-                          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-                            <span>{error}</span>
-                            <Button size="sm" variant="outline" onClick={() => { setMetaError(""); setRetry((v) => v + 1) }}>
-                              重新加载
-                            </Button>
-                          </AlertDescription>
-                        </Alert>
-                      ) : (
-                        <CountyCards
-                          items={items}
-                          loading={loading}
-                          selected={compare.map((v) => v.code)}
-                          climateMode={filters.climate_mode}
-                          clusters={meta?.clusters}
-                          onSelect={setDetailCode}
-                          onCompare={toggleCompare}
-                        />
-                      )}
-
-                      <div className="pagination">
-                        <span>每页 {PAGE_SIZE} 个目的地</span>
-                        <div className="flex items-center gap-3">
-                          <Button variant="outline" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>上一页</Button>
-                          <span>{page} / {pages}</span>
-                          <Button variant="outline" disabled={page >= pages || loading} onClick={() => setPage(page + 1)}>下一页</Button>
-                        </div>
-                      </div>
-                    </section>
-                  </div>
+                  <FilterDrawer
+                    open={filterDrawerOpen}
+                    onOpenChange={setFilterDrawerOpen}
+                    meta={meta}
+                    filters={filters}
+                    total={total}
+                    loading={loading}
+                    onChange={changeFilters}
+                  />
 
                   <SeoGuideSection
                     meta={meta}
                     onSelectPersona={(id) => {
                       const p = PERSONAS.find((x) => x.id === id)
                       if (p) {
-                        changeFilters({ ...filters, weights: { ...p.weights }, climate_mode: p.climate_mode, persona: p.id })
+                        changeFilters({
+                          ...filters,
+                          weights: { ...p.weights },
+                          climate_mode: p.climate_mode,
+                          persona: p.id,
+                        })
                         window.scrollTo({ top: 0, behavior: "smooth" })
                       }
                     }}

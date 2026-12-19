@@ -1,4 +1,9 @@
-import { CLIMATE_MODES, PERSONAS, type Filters } from "@/lib/filters"
+import {
+  CLIMATE_MODES,
+  PERSONAS,
+  summarizeSelectedProvinces,
+  type Filters,
+} from "@/lib/filters"
 import type { MetaInfo } from "@/lib/api"
 import type { CivPersonaId } from "@/lib/civTypes"
 
@@ -76,7 +81,7 @@ export function buildAppSearchString(
     pareto_only: filters.pareto_only ? 1 : undefined,
     ...filters.ranges,
     q: filters.q,
-    province: filters.province,
+    provinces: filters.provinces.length > 0 ? filters.provinces.join(",") : undefined,
     type: filters.type,
     cmp: compareHydrating
       ? new URLSearchParams(location.search).get("cmp") || undefined
@@ -133,10 +138,15 @@ export function describeActiveFilters(filters: Filters, meta: MetaInfo | null) {
     filters.cluster_id !== null
       ? meta?.clusters?.find((c) => c.cluster_id === filters.cluster_id)?.cluster_name || `原型#${filters.cluster_id}`
       : ""
+  const { fullRegions, looseProvinces } = summarizeSelectedProvinces(filters.provinces)
+  const regionSummary = [
+    ...fullRegions.map((r) => r.label),
+    ...looseProvinces,
+  ].join("、")
   const filterSummary =
     [
       filters.q,
-      filters.province,
+      regionSummary,
       filters.type,
       activeClusterName,
       filters.pareto_only ? "★ 帕累托前沿" : "",

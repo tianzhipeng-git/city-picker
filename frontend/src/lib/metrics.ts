@@ -228,6 +228,15 @@ export const SORT_OPTIONS = [
   { value: "gdp_county", label: "县域GDP" },
 ]
 
+export const DIMENSION_COLORS: Record<string, string> = {
+  w_climate: "#24644f",
+  w_medical: "#2f7d8b",
+  w_transport: "#4f6d9a",
+  w_cost: "#c48a3a",
+  w_livability: "#7a689b",
+  w_safety: "#4c8a62",
+}
+
 export interface RangeFilterDef {
   metric: string
   label: string
@@ -238,35 +247,38 @@ export interface RangeFilterDef {
   bound: "min" | "max" | "both"
   hint: string
   group: "climate" | "access" | "socio" | "hazard"
+  presets?: { label: string; value: number }[]
 }
 
 export const RANGE_FILTERS: RangeFilterDef[] = [
-  { metric: "temp_jan", label: "1月均温 ≥", min: -30, max: 25, step: 1, unit: "°C", bound: "min", hint: "冬天怕冷就往右拉", group: "climate" },
-  { metric: "temp_jul", label: "7月均温 ≤", min: 15, max: 35, step: 1, unit: "°C", bound: "max", hint: "夏天怕热就往左拉", group: "climate" },
-  { metric: "comfort_days", label: "舒适天数 ≥", min: 0, max: 330, step: 10, unit: "天", bound: "min", hint: "日均温 15–26°C 的天数", group: "climate" },
-  { metric: "elevation_m", label: "驻地海拔 ≤", min: 0, max: 4500, step: 100, unit: "m", bound: "max", hint: "≥2500m进入高原缺氧关注线，心肺敏感建议≤2000m", group: "climate" },
-  { metric: "pm25_chap", label: "年均PM2.5 ≤", min: 10, max: 80, step: 5, unit: "μg/m³", bound: "max", hint: "CHAP 1km卫星融合 · 国标二级≤35，一级优≤15", group: "climate" },
-  { metric: "muggy_days", label: "湿热桑拿天 ≤", min: 0, max: 200, step: 10, unit: "天", bound: "max", hint: "日均≥26°C且湿度≥75%，怕闷热往左拉", group: "climate" },
-  { metric: "damp_cold_days", label: "冬季湿冷天 ≤", min: 0, max: 80, step: 5, unit: "天", bound: "max", hint: "0~8°C且湿度≥75%，怕南方阴冷往左拉", group: "climate" },
-  { metric: "hsr_distance_km", label: "高铁站距离 ≤", min: 0, max: 200, step: 10, unit: "km", bound: "max", hint: "12306在营G/D/C停靠站球面直线距离", group: "access" },
-  { metric: "tertiary_hospital_km", label: "三甲医院距离 ≤", min: 0, max: 300, step: 10, unit: "km", bound: "max", hint: "经空间核验三甲医院球面直线距离", group: "access" },
-  { metric: "airport_distance_km", label: "航班机场距离 ≤", min: 0, max: 500, step: 25, unit: "km", bound: "max", hint: "OurAirports · 直线距离非驾车时间", group: "access" },
-  { metric: "highway_distance_km", label: "高速出入口距离 ≤", min: 0, max: 100, step: 5, unit: "km", bound: "max", hint: "最近高速公路出入口距离(OSM)", group: "access" },
-  { metric: "housing_price_county", label: "县域二手房均价 ≤", min: 2000, max: 50000, step: 1000, unit: "元/㎡", bound: "max", hint: "县区原生口径(启用后无样本冷门县会被排除)", group: "socio" },
-  { metric: "population", label: "人口规模 ≥", min: 0, max: 300, step: 5, unit: "万人", bound: "min", hint: "过滤掉太小的县城", group: "socio" },
-  { metric: "gdp_pc_city", label: "属地市人均GDP ≥", min: 0, max: 20, step: 1, unit: "万元", bound: "min", hint: "属地级市口径(2024)", group: "socio" },
-  { metric: "chain_stores", label: "连锁门店 ≥", min: 0, max: 200, step: 5, unit: "家", bound: "min", hint: "蜜雪/瑞幸/KFC 等 OSM 口径", group: "socio" },
+  { metric: "temp_jan", label: "1月均温 ≥", min: -30, max: 25, step: 1, unit: "°C", bound: "min", hint: "冬天怕冷就往右拉", group: "climate", presets: [{ label: "5°C 温和", value: 5 }, { label: "10°C 暖冬", value: 10 }, { label: "15°C 温暖", value: 15 }] },
+  { metric: "temp_jul", label: "7月均温 ≤", min: 15, max: 35, step: 1, unit: "°C", bound: "max", hint: "夏天怕热就往左拉", group: "climate", presets: [{ label: "22°C 极凉", value: 22 }, { label: "24°C 避暑", value: 24 }, { label: "27°C 适中", value: 27 }] },
+  { metric: "comfort_days", label: "舒适天数 ≥", min: 0, max: 330, step: 10, unit: "天", bound: "min", hint: "日均温 15–26°C 的天数", group: "climate", presets: [{ label: "150天", value: 150 }, { label: "200天", value: 200 }, { label: "250天", value: 250 }] },
+  { metric: "elevation_m", label: "驻地海拔 ≤", min: 0, max: 4500, step: 100, unit: "m", bound: "max", hint: "≥2500m进入高原缺氧关注线，心肺敏感建议≤2000m", group: "climate", presets: [{ label: "500m 平原", value: 500 }, { label: "1500m 舒适", value: 1500 }, { label: "2000m 线", value: 2000 }] },
+  { metric: "pm25_chap", label: "年均PM2.5 ≤", min: 10, max: 80, step: 5, unit: "μg/m³", bound: "max", hint: "CHAP 1km卫星融合 · 国标二级≤35，一级优≤15", group: "climate", presets: [{ label: "15 一级优", value: 15 }, { label: "25 洁净", value: 25 }, { label: "35 国标", value: 35 }] },
+  { metric: "muggy_days", label: "湿热桑拿天 ≤", min: 0, max: 200, step: 10, unit: "天", bound: "max", hint: "日均≥26°C且湿度≥75%，怕闷热往左拉", group: "climate", presets: [{ label: "0天 无桑拿", value: 0 }, { label: "20天", value: 20 }, { label: "40天", value: 40 }] },
+  { metric: "damp_cold_days", label: "冬季湿冷天 ≤", min: 0, max: 80, step: 5, unit: "天", bound: "max", hint: "0~8°C且湿度≥75%，怕南方阴冷往左拉", group: "climate", presets: [{ label: "5天", value: 5 }, { label: "15天", value: 15 }, { label: "30天", value: 30 }] },
+  { metric: "hsr_distance_km", label: "高铁站距离 ≤", min: 0, max: 200, step: 10, unit: "km", bound: "max", hint: "12306在营G/D/C停靠站球面直线距离", group: "access", presets: [{ label: "10km 本城", value: 10 }, { label: "30km 半小时", value: 30 }, { label: "60km", value: 60 }] },
+  { metric: "tertiary_hospital_km", label: "三甲医院距离 ≤", min: 0, max: 300, step: 10, unit: "km", bound: "max", hint: "经空间核验三甲医院球面直线距离", group: "access", presets: [{ label: "10km 就近", value: 10 }, { label: "20km", value: 20 }, { label: "50km", value: 50 }] },
+  { metric: "airport_distance_km", label: "航班机场距离 ≤", min: 0, max: 500, step: 25, unit: "km", bound: "max", hint: "OurAirports · 直线距离非驾车时间", group: "access", presets: [{ label: "50km", value: 50 }, { label: "100km", value: 100 }, { label: "150km", value: 150 }] },
+  { metric: "highway_distance_km", label: "高速出入口距离 ≤", min: 0, max: 100, step: 5, unit: "km", bound: "max", hint: "最近高速公路出入口距离(OSM)", group: "access", presets: [{ label: "10km", value: 10 }, { label: "20km", value: 20 }] },
+  { metric: "housing_price_county", label: "县域二手房均价 ≤", min: 2000, max: 50000, step: 1000, unit: "元/㎡", bound: "max", hint: "县区原生口径(启用后无样本冷门县会被排除)", group: "socio", presets: [{ label: "4千", value: 4000 }, { label: "6千", value: 6000 }, { label: "1万", value: 10000 }] },
+  { metric: "population", label: "人口规模 ≥", min: 0, max: 300, step: 5, unit: "万人", bound: "min", hint: "过滤掉太小的县城", group: "socio", presets: [{ label: "20万", value: 20 }, { label: "50万", value: 50 }, { label: "100万", value: 100 }] },
+  { metric: "gdp_pc_city", label: "属地市人均GDP ≥", min: 0, max: 20, step: 1, unit: "万元", bound: "min", hint: "属地级市口径(2024)", group: "socio", presets: [{ label: "6万", value: 6 }, { label: "10万", value: 10 }] },
+  { metric: "chain_stores", label: "连锁门店 ≥", min: 0, max: 200, step: 5, unit: "家", bound: "min", hint: "蜜雪/瑞幸/KFC 等 OSM 口径", group: "socio", presets: [{ label: "10家", value: 10 }, { label: "30家", value: 30 }] },
   { metric: "hospitals", label: "医院收录数 ≥", min: 0, max: 100, step: 5, unit: "家", bound: "min", hint: "OSM 口径", group: "socio" },
-  { metric: "typhoon_count_50y", label: "50年台风次数 ≤", min: 0, max: 60, step: 5, unit: "次", bound: "max", hint: "1975–2024 · 100km内热带风暴级及以上", group: "hazard" },
-  { metric: "seismic_intensity", label: "抗震设防烈度 ≤", min: 6, max: 9, step: 1, unit: "度", bound: "max", hint: "GB 18306/50011国标 · 6度最低，9度最高", group: "hazard" },
-  { metric: "eq_count_50y", label: "邻近地震次数 ≤", min: 0, max: 1000, step: 10, unit: "次", bound: "max", hint: "1975–2024 · 100km · M≥4.5，非风险预测", group: "hazard" },
-  { metric: "sunshine_hours", label: "日照时数 ≥", min: 0, max: 3400, step: 100, unit: "小时", bound: "min", hint: "", group: "hazard" },
+  { metric: "typhoon_count_50y", label: "50年台风次数 ≤", min: 0, max: 60, step: 5, unit: "次", bound: "max", hint: "1975–2024 · 100km内热带风暴级及以上", group: "hazard", presets: [{ label: "0次 无台风", value: 0 }, { label: "5次", value: 5 }] },
+  { metric: "seismic_intensity", label: "抗震设防烈度 ≤", min: 6, max: 9, step: 1, unit: "度", bound: "max", hint: "GB 18306/50011国标 · 6度最低，9度最高", group: "hazard", presets: [{ label: "6度 最低", value: 6 }, { label: "7度", value: 7 }] },
+  { metric: "eq_count_50y", label: "邻近地震次数 ≤", min: 0, max: 1000, step: 10, unit: "次", bound: "max", hint: "1975–2024 · 100km · M≥4.5，非风险预测", group: "hazard", presets: [{ label: "0次", value: 0 }, { label: "10次", value: 10 }] },
+  { metric: "sunshine_hours", label: "日照时数 ≥", min: 0, max: 3400, step: 100, unit: "小时", bound: "min", hint: "", group: "hazard", presets: [{ label: "1800h", value: 1800 }, { label: "2200h", value: 2200 }] },
   { metric: "precip_annual", label: "年降水量 ≥", min: 0, max: 2500, step: 100, unit: "mm", bound: "min", hint: "", group: "hazard" },
 ]
 
 export function scoreColor(score: number | null | undefined): string {
-  if (score == null || Number.isNaN(score)) return "#9ca3af"
-  const t = Math.max(0, Math.min(1, score / 100))
-  const hue = t * 130
-  return `hsl(${hue}, 65%, 45%)`
+  if (score == null || Number.isNaN(score)) return "#a7b2aa"
+  if (score >= 82) return "#24644f"
+  if (score >= 68) return "#3d8768"
+  if (score >= 54) return "#998f46"
+  if (score >= 40) return "#c48a3a"
+  return "#c26a4f"
 }

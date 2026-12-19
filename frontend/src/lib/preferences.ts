@@ -6,7 +6,15 @@ export function readPreferences(): Filters {
   const p = new URLSearchParams(location.search)
   const f = emptyFilters()
   f.q = p.get("q") || ""
-  f.province = p.get("province") || ""
+  const rawProvinces = p.get("provinces") || p.get("province") || ""
+  f.provinces = Array.from(
+    new Set(
+      rawProvinces
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  )
   f.type = p.get("type") || ""
   const preset = PERSONAS.find((item) => item.id === p.get("persona"))
   if (preset) {
@@ -36,7 +44,7 @@ export function readPreferences(): Filters {
 export function queryParams(filters: Filters): Record<string, string | number> {
   const p: Record<string, string | number> = { ...filters.weights, climate_mode: filters.climate_mode }
   if (filters.q) p.q = filters.q
-  if (filters.province) p.province = filters.province
+  if (filters.provinces.length > 0) p.provinces = filters.provinces.join(",")
   if (filters.type) p.type = filters.type
   if (filters.cluster_id !== null) p.cluster_id = filters.cluster_id
   if (filters.pareto_only) p.pareto_only = 1
